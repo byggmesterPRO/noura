@@ -274,7 +274,9 @@ impl Ai {
         let words = ToolWords {
             plugin_name: target.plugin_name.clone(),
             tool: target.tool.clone(),
-            ask: path.map(|path| format!("Change {path}")),
+            ask: path.map(|path| format!("Change {path}")).or_else(|| {
+                approvals::first_party_ask(&target.plugin, &target.tool).map(str::to_owned)
+            }),
         };
         let holds = policy.orb.is_some()
             && match &reason {
