@@ -4,6 +4,7 @@
 
 pub mod ai;
 pub mod calendar;
+pub mod commands;
 pub mod counting;
 pub mod logs;
 pub mod orbs;
@@ -203,6 +204,13 @@ impl FakeSystem {
         *self.time_zone.lock().unwrap() = Some(jiff::tz::TimeZone::get(zone).unwrap());
     }
 
+    /// Move the clock a test set `by` on.
+    pub fn advance(&self, by: std::time::Duration) {
+        let mut now = self.now.lock().unwrap();
+        let current = now.expect("the test set the clock");
+        *now = Some(current.checked_add(by).unwrap());
+    }
+
     pub fn calls(&self) -> Vec<Call> {
         self.calls.lock().unwrap().clone()
     }
@@ -322,6 +330,30 @@ impl System for FakeSystem {
             .clone()
             .unwrap_or_else(device_secrets)
     }
+
+    /// A computer that sandboxes commands, without toolchains, so no test
+    /// reaches the network for a manifest or waits for the probe's trial
+    /// command. A test that runs real commands asks the real probe with
+    /// [`real_commands`].
+    fn commands(&self) -> app_core::CommandHost {
+        app_core::CommandHost::assumed(true)
+    }
+}
+
+/// This computer's sandbox, as its probe answers, and its proxy, without
+/// toolchains.
+pub fn real_commands() -> app_core::CommandHost {
+    app_core::CommandHost {
+        probe: Arc::new(|| sandbox_status().clone()),
+        ..app_core::CommandHost::system()
+    }
+}
+
+/// Whether this computer can sandbox commands, probed once per test
+/// process.
+pub fn sandbox_status() -> &'static orb_runtime::SandboxStatus {
+    static STATUS: std::sync::OnceLock<orb_runtime::SandboxStatus> = std::sync::OnceLock::new();
+    STATUS.get_or_init(orb_runtime::probe)
 }
 
 /// A workspace folder with files, and the app data beside it.
