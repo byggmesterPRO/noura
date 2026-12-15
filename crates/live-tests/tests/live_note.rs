@@ -270,7 +270,7 @@ impl Computer {
         }
     }
 
-    /// Runs Share Link… from the menu, and waits for the dialog's lists.
+    /// Runs Share note… from the menu, and waits for the dialog's lists.
     fn share_dialog(&mut self) {
         self.harness
             .state_mut()
@@ -386,6 +386,11 @@ fn the_share_dialog_creates_updates_and_revokes_a_link_a_browser_opens() {
         .get_all_by_role_and_label(Role::Button, "Revoke")
         .next()
         .expect("a Revoke button")
+        .click();
+    a.harness.run_steps(2);
+    a.harness
+        .get_by_role_and_label(Role::Dialog, "Revoke link")
+        .get_by_role_and_label(Role::Button, "Revoke")
         .click();
     a.dialog_until("the link goes", |screen| {
         screen.links.is_empty() && screen.workspace_links.is_empty()

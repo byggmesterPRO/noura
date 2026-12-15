@@ -630,7 +630,7 @@ fn close_tabs(harness: &mut Ui) {
     }
 }
 
-/// Calendar's sidebar with Files in every sidebar off, as at first, and
+/// Calendar's sidebar with Files in plugin sidebars off, as at first, and
 /// on, in light and dark.
 #[test]
 #[ignore = "draws the screens to PNG files, which needs a GPU"]
@@ -641,12 +641,12 @@ fn the_calendar_sidebar_renders_with_and_without_files() {
         };
         open_rail_page(&mut harness, "Calendar", Role::Grid, "Calendar");
         save(&mut harness, "calendar-sidebar", theme);
-        // Turn Files in every sidebar on, where Settings has it.
+        // Turn Files in plugin sidebars on, where Settings has it.
         harness
             .get_by_role_and_label(Role::Button, "Settings")
             .click();
         settle(&mut harness);
-        let switch = harness.query_by_role_and_label(Role::Switch, "Files in every sidebar");
+        let switch = harness.query_by_role_and_label(Role::Switch, "Files in plugin sidebars");
         let Some(switch) = switch else {
             continue;
         };
@@ -658,7 +658,7 @@ fn the_calendar_sidebar_renders_with_and_without_files() {
     }
 }
 
-/// A PDF tab at Actual Size before and after the interface zooms to 125%
+/// A PDF tab at Actual size before and after the interface zooms to 125%
 /// from a note, and partway through a pinch over its pages. Prints the
 /// page's width on the screen, in pixels, for each.
 #[test]
@@ -1124,7 +1124,7 @@ fn website_parts() {
         settle(&mut harness);
         let plugins = text_rect(&harness, "Plugins")
             .union(around(&harness, Role::Button, &["Transcription settings"]))
-            .union(around(&harness, Role::Switch, &["Enable Transcription"]));
+            .union(around(&harness, Role::Switch, &["Transcription"]));
         save_component(&mut harness, "plugins", theme, plugins.expand(PART_MARGIN));
         harness
             .get_by_role_and_label(Role::Navigation, "Settings sections")
@@ -1150,7 +1150,7 @@ fn website_parts() {
             Role::Button,
             &["AI settings", "Transcription settings"],
         )
-        .union(around(&harness, Role::Switch, &["Enable Transcription"]));
+        .union(around(&harness, Role::Switch, &["Transcription"]));
         save_component(
             &mut harness,
             "plugins-compact",
@@ -1784,5 +1784,240 @@ fn orbs_home_rows_render_in_light_and_dark() {
         let mut image = harness.render().expect("the window renders");
         paint_window_buttons(&mut image, harness.ctx.pixels_per_point());
         write_png(&image, &format!("orbs-home-rows-{}", theme_name(theme)));
+    }
+}
+
+/// A sync backend with a fixed screen, for the polish renders.
+struct PolishSync(std::sync::Mutex<app_core::folder_sync::FolderSyncScreen>);
+
+impl app_core::folder_sync::FolderSyncBackend for PolishSync {
+    fn screen(&self) -> app_core::folder_sync::FolderSyncScreen {
+        self.0.lock().unwrap().clone()
+    }
+
+    fn act(&self, _action: app_core::folder_sync::FolderSyncAction) {}
+
+    fn set_wake(&self, _wake: std::sync::Arc<dyn Fn() + Send + Sync>) {}
+
+    fn attach(&self, _engine: Option<std::sync::Arc<app_core::folder_sync::WorkspaceEngine>>) {}
+}
+
+/// A share backend with a fixed dialog, for the polish renders.
+struct PolishShares(std::sync::Mutex<app_core::shares::ShareScreen>);
+
+impl app_core::shares::ShareBackend for PolishShares {
+    fn screen(&self) -> app_core::shares::ShareScreen {
+        self.0.lock().unwrap().clone()
+    }
+
+    fn act(&self, _action: app_core::shares::ShareAction) {}
+
+    fn set_wake(&self, _wake: std::sync::Arc<dyn Fn() + Send + Sync>) {}
+}
+
+/// The controls and dialogs changed by the UI polish: the Inbox's
+/// sections, Sync status, a plugin's details, Speech's controls, the AI
+/// plugin's provider form, the share dialog, the workspace switcher and
+/// its options menu, in light and dark.
+#[test]
+#[ignore = "draws the polish screens to PNG files, which needs a GPU"]
+fn the_polish_screens_render() {
+    use app_core::settings_section;
+    for theme in [Theme::Light, Theme::Dark] {
+        let stage = scenes::Stage::workspace("Studio")
+            .platform(app_core::Platform::MacOs)
+            .now("2026-10-21T15:00:00Z");
+        stage.write(
+            "Plan.md",
+            &support::files::note("a", "# Plan\n\n- First\n- Second\n"),
+        );
+        stage.write(
+            "Tasks/Book the photographer.md",
+            &support::files::task("b", "status: todo\ndue: 2026-10-21\n", ""),
+        );
+        let models = stage.app_data().join("speech/models");
+        std::fs::create_dir_all(&models).unwrap();
+        std::fs::write(models.join("parakeet-ultra-Q8_0.gguf"), b"GGUF").unwrap();
+        if stage
+            .install(
+                &[
+                    support::plugins::TASKS,
+                    support::plugins::AI,
+                    support::plugins::DICTATION,
+                    support::plugins::TRANSCRIPTION,
+                ],
+                true,
+            )
+            .is_none()
+        {
+            return;
+        }
+        let sync = std::sync::Arc::new(PolishSync(std::sync::Mutex::new(
+            app_core::folder_sync::FolderSyncScreen {
+                phase: app_core::folder_sync::FolderSyncPhase::On,
+                last_success: Some("2026-10-21 15:00".into()),
+                ..app_core::folder_sync::FolderSyncScreen::default()
+            },
+        )));
+        let sync_for_app = sync.clone();
+        let stage = stage.on_launch(move |app| {
+            app.set_folder_sync_backend(sync_for_app);
+        });
+        let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
+        harness
+            .state_mut()
+            .app_mut()
+            .add_ai_question(app_core::AiQuestion {
+                run: "orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b".to_owned(),
+                chat: "chat_01jd8x3k9q2m7v4c6b1n0p5r8c".to_owned(),
+                orb_id: "orb_00000000000000000000000000".to_owned(),
+                orb: "Noura".to_owned(),
+                run_title: "Trip".to_owned(),
+                question: "Which month?".to_owned(),
+                choices: vec!["May".to_owned(), "June".to_owned()],
+                since: "2026-10-21T14:00:00Z".parse().unwrap(),
+            });
+        settle(&mut harness);
+        leave(&mut harness);
+        save(&mut harness, "polish-inbox", theme);
+
+        harness
+            .state_mut()
+            .app_mut()
+            .open_settings_at(settings_section::SYNC);
+        settle(&mut harness);
+        leave(&mut harness);
+        save(&mut harness, "polish-sync-settings", theme);
+
+        harness
+            .state_mut()
+            .app_mut()
+            .open_settings_at(settings_section::PLUGINS);
+        settle(&mut harness);
+        harness
+            .state_mut()
+            .app_mut()
+            .show_plugin_details(Some("dictation"));
+        settle(&mut harness);
+        leave(&mut harness);
+        save(&mut harness, "polish-plugin-details", theme);
+
+        harness
+            .state_mut()
+            .app_mut()
+            .show_plugin_details(Some("ai"));
+        settle(&mut harness);
+        let local = harness.get_by_role_and_label(Role::Button, "Local or custom");
+        local.scroll_to_me();
+        settle(&mut harness);
+        harness
+            .get_by_role_and_label(Role::Button, "Local or custom")
+            .click();
+        settle(&mut harness);
+        harness
+            .get_by_role_and_label(Role::Form, "Add a local or custom provider")
+            .scroll_to_me();
+        settle(&mut harness);
+        leave(&mut harness);
+        save(&mut harness, "polish-ai-form", theme);
+    }
+
+    for theme in [Theme::Light, Theme::Dark] {
+        let title = "Lancement de l'application mobile";
+        let stage = scenes::Stage::workspace("Studio").platform(app_core::Platform::MacOs);
+        stage.write(
+            &format!("projects/{title}/{title}.md"),
+            &support::files::project("h", "Overview.\n"),
+        );
+        stage.write(
+            "tasks/Book the photographer.md",
+            &support::files::task(
+                "b",
+                &format!("status: todo\npriority: high\nproject: '[[{title}]]'\n"),
+                "",
+            ),
+        );
+        if stage
+            .install(&[support::plugins::TASKS, support::plugins::PROJECTS], true)
+            .is_none()
+        {
+            return;
+        }
+        let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
+        open_rail_page(&mut harness, "Projects", Role::Heading, title);
+        settle(&mut harness);
+        leave(&mut harness);
+        save(&mut harness, "polish-projects-heading", theme);
+        harness.set_size(egui::vec2(900.0, 780.0));
+        settle(&mut harness);
+        leave(&mut harness);
+        save(&mut harness, "polish-projects-heading-narrow", theme);
+    }
+
+    let theme = Theme::Light;
+    let stage = scenes::Stage::workspace("Studio").platform(app_core::Platform::MacOs);
+    let shares = std::sync::Arc::new(PolishShares(std::sync::Mutex::new(
+        app_core::shares::ShareScreen {
+            open: true,
+            note: "Plan".into(),
+            days: 30,
+            links: vec![app_core::shares::NoteLinkEntry {
+                token_hash: app_core::shares::Digest([1; 32]),
+                expires: "2026-11-20 10:00".into(),
+                revision: 2,
+            }],
+            workspace_links: vec![
+                app_core::shares::WorkspaceLinkEntry {
+                    token_hash: app_core::shares::Digest([1; 32]),
+                    label: "Link 01010101 from this computer".into(),
+                    expires: "2026-11-20 10:00".into(),
+                    expires_at: 1,
+                    own: true,
+                    creator_removed: false,
+                },
+                app_core::shares::WorkspaceLinkEntry {
+                    token_hash: app_core::shares::Digest([2; 32]),
+                    label: "Link 02020202 from device abcdabcd, which left the workspace".into(),
+                    expires: "2026-11-02 08:00".into(),
+                    expires_at: 1,
+                    own: false,
+                    creator_removed: true,
+                },
+            ],
+            ..app_core::shares::ShareScreen::default()
+        },
+    )));
+    let shares_for_app = shares.clone();
+    let stage = stage.on_launch(move |app| {
+        app.set_share_backend(shares_for_app);
+    });
+    let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
+    leave(&mut harness);
+    save(&mut harness, "polish-share-dialog", theme);
+
+    let stage = scenes::Stage::workspace("Studio").platform(app_core::Platform::MacOs);
+    let other = tempfile::tempdir().unwrap();
+    support::create_workspace(stage.app_data(), &other.path().join("Field notes"));
+    let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
+    let label = harness
+        .query_all_by_role(Role::Button)
+        .filter_map(|node| node.accesskit_node().label())
+        .find(|label| label.starts_with("Workspace: "))
+        .expect("the workspace switcher");
+    harness.get_by_role_and_label(Role::Button, &label).click();
+    settle(&mut harness);
+    leave(&mut harness);
+    save(&mut harness, "polish-switcher", theme);
+    let options = harness
+        .query_all_by_role(Role::Button)
+        .filter_map(|node| node.accesskit_node().label())
+        .find(|label| label.starts_with("Options for "));
+    if let Some(options) = options {
+        harness
+            .get_by_role_and_label(Role::Button, &options)
+            .click();
+        settle(&mut harness);
+        leave(&mut harness);
+        save(&mut harness, "polish-switcher-menu", theme);
     }
 }

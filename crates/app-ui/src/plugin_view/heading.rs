@@ -7,7 +7,7 @@ use super::{
     Kit,
     menu::{Look, styled_button},
 };
-use crate::theme::{SPACE_4, SPACE_8};
+use crate::theme::{SPACE_4, SPACE_8, SPACE_16};
 use crate::{
     common::NodeBounds,
     icons,
@@ -80,16 +80,53 @@ pub(super) fn heading(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             }
             // A heading in a popover is its title, as large as an
             // editable title. Every page header shares LARGE_TITLE_SIZE.
+            let inbox_section =
+                matches!(kit.place, super::Place::Section(..)) && !page && !kit.in_popover;
             let (size, weight) = if kit.in_popover {
                 (TITLE_SIZE + 2.0, Weight::Semibold)
             } else if period {
                 (PERIOD_TITLE_SIZE, Weight::Semibold)
             } else if page {
                 (LARGE_TITLE_SIZE, Weight::Semibold)
+            } else if inbox_section {
+                (BODY_SIZE + 2.0, Weight::Medium)
             } else {
                 (BODY_SIZE, Weight::Medium)
             };
             let title = themed_text(ui.ctx(), text, size, weight).color(palette.foreground);
+            if *level == HeadingLevel::Page {
+                // The controls take their room first, from the end, and the
+                // title and detail share what is left, cut short with an
+                // ellipsis rather than running under the buttons.
+                let row =
+                    egui::Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), height));
+                let mut end = ui.new_child(
+                    UiBuilder::new()
+                        .max_rect(row)
+                        .layout(Layout::right_to_left(Align::Center)),
+                );
+                controls(&mut end, node, page, kit);
+                let room = (row.width() - end.min_rect().width() - SPACE_16).max(0.0);
+                ui.scope(|ui| {
+                    ui.set_width(room);
+                    ui.set_max_width(room);
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.add(egui::Label::new(title).truncate());
+                        if let Some(detail) = detail {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(detail)
+                                        .size(SUPPORTING_SIZE)
+                                        .color(palette.muted_foreground),
+                                )
+                                .truncate(),
+                            );
+                        }
+                    });
+                });
+                return;
+            }
             match detail {
                 // A period heading's detail is the rest of its title.
                 Some(detail) if period => {
@@ -127,18 +164,6 @@ pub(super) fn heading(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                         ui.add(egui::Label::new(job).truncate());
                     });
                     return;
-                }
-                // A page heading's detail goes under its title.
-                Some(detail) if page => {
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        ui.label(title);
-                        ui.label(
-                            RichText::new(detail)
-                                .size(SUPPORTING_SIZE)
-                                .color(palette.muted_foreground),
-                        );
-                    });
                 }
                 Some(detail) => {
                     ui.label(title);

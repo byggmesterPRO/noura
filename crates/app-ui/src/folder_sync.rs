@@ -38,7 +38,7 @@ fn alert(ui: &mut Ui, text: &str) {
 /// How many changes wait, in words.
 pub(crate) fn pending_text(pending: usize) -> String {
     match pending {
-        0 => "All changes uploaded".to_owned(),
+        0 => "Up to date".to_owned(),
         1 => "1 change to upload".to_owned(),
         n => format!("{n} changes to upload"),
     }
@@ -60,44 +60,27 @@ fn people_text(people: usize) -> String {
     }
 }
 
-/// Set up sync again for an owner of a running workspace, behind a
-/// confirmation: a member's device may be the only one that found a loss,
-/// so the owner's own device can start over without a stop of its own
-/// (§14).
-fn set_up_again(ui: &mut Ui, busy: bool, actions: &mut Vec<FolderSyncAction>) {
-    let id = ui.scope_id().with("set_up_again_confirm");
-    let asked = ui.data(|data| data.get_temp::<bool>(id).unwrap_or(false));
+/// The button that asks to set a workspace up again, for an owner of a
+/// running workspace: a member's device may be the only one that found a
+/// loss, so the owner's own device can start over without a stop of its
+/// own (§14). Returns whether you pressed it.
+fn set_up_again(ui: &mut Ui, busy: bool) -> bool {
+    let mut asked = false;
     group(ui, "Start this workspace over", |ui| {
         ui.label(
             "If the server lost part of this workspace, start it over from this folder. You invite members again, and restricted folders, share links and history reset.",
         );
-        if !asked {
-            if primary_button(ui, "Set up sync again", !busy).clicked() {
-                ui.data_mut(|data| data.insert_temp(id, true));
-            }
-            return;
-        }
-        alert(
-            ui,
-            "It closes on the server for every member. Their files stay on their computers.",
-        );
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = SPACE_8;
-            if primary_button(ui, "Close it and set up again", !busy).clicked() {
-                actions.push(FolderSyncAction::SetUpAgain);
-                ui.data_mut(|data| data.remove_temp::<bool>(id));
-            }
-            if btn(ui, "Keep this workspace", Variant::Ghost, true) {
-                ui.data_mut(|data| data.remove_temp::<bool>(id));
-            }
-        });
+        asked = primary_button(ui, "Set up sync again", !busy).clicked();
     });
+    asked
 }
 
 /// Draws the Sync section.
 pub(crate) fn section(ui: &mut Ui, app: &mut App) {
     let screen = app.folder_sync();
     let mut actions = Vec::new();
+    let confirm_id = ui.make_persistent_id("folder-sync-set-up-again");
+    let mut confirm = ui.data(|data| data.get_temp::<bool>(confirm_id).unwrap_or(false));
     if let Some(error) = &screen.last_error {
         alert(ui, error);
     }
@@ -131,7 +114,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
             if notice.set_up_again
                 && primary_button(ui, "Set up sync again", !screen.busy).clicked()
             {
-                actions.push(FolderSyncAction::SetUpAgain);
+                confirm = true;
             }
             if !notice.reset_devices
                 && !notice.set_up_again
@@ -192,17 +175,39 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     "A device left, but this workspace has 512 devices, its limit. That device reads new changes until someone leaves.",
                 );
             }
+            let syncing = !paused
+                && screen.last_error.is_none()
+                && (screen.last_success.is_none()
+                    || (screen.pending > 0
+                        && screen.waiting_for_space == 0
+                        && screen.over_plan.is_none()));
             group(ui, "Status", |ui| {
                 ui.label(if paused {
                     "Sync is paused"
                 } else {
                     "Sync is on"
                 });
-                if screen.pending > 0 || screen.waiting_for_space == 0 {
+                if syncing {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        description(ui, "Syncing…");
+                    });
+                } else if let Some(when) = &screen.last_success {
+                    ui.label(format!("Last synced {when}"));
+                } else {
+                    description(ui, "Not synced yet");
+                }
+                if screen.pending > 0 && screen.waiting_for_space == 0 {
                     ui.label(pending_text(screen.pending));
                 }
                 if screen.waiting_for_space > 0 {
                     ui.label(waiting_text(screen.waiting_for_space));
+                }
+                if screen.last_success.is_some()
+                    && screen.pending == 0
+                    && screen.waiting_for_space == 0
+                {
+                    ui.label(pending_text(0));
                 }
                 if let Some(usage) = &screen.usage {
                     ui.label(usage);
@@ -213,10 +218,6 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                 if let Some(line) = &screen.over_plan {
                     ui.label(line);
                 }
-                match &screen.last_success {
-                    Some(when) => ui.label(format!("Last synced {when}")),
-                    None => description(ui, "Not synced yet"),
-                };
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
                     if paused {
@@ -232,12 +233,18 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                 });
             });
             let title = match screen.conflicts.len() {
+                0 if screen.last_success.is_none() => "No conflicts yet".to_owned(),
                 0 => "No conflicts".to_owned(),
                 1 => "1 conflict".to_owned(),
                 n => format!("{n} conflicts"),
             };
             group(ui, &title, |ui| {
-                if screen.conflicts.is_empty() {
+                if screen.conflicts.is_empty()
+                    && screen.last_success.is_some()
+                    && screen.pending == 0
+                    && screen.waiting_for_space == 0
+                    && screen.skipped.is_empty()
+                {
                     description(ui, "Every file is in sync across your devices.");
                 }
                 for conflict in &screen.conflicts {
@@ -391,8 +398,8 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     }
                 });
             }
-            if screen.can_set_up_again {
-                set_up_again(ui, screen.busy, &mut actions);
+            if screen.can_set_up_again && set_up_again(ui, screen.busy) {
+                confirm = true;
             }
         }
         // The restore notice above offers the way back.
@@ -408,6 +415,50 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
             });
         }
     }
+    if confirm {
+        let modal = crate::common::dialog(ui.ctx(), egui::Id::unique("sync-set-up-again")).show(
+            ui.ctx(),
+            |ui| {
+                let builder = UiBuilder::new()
+                    .accessibility_role(Role::Dialog)
+                    .accessibility_label("Set up sync again");
+                ui.bounded_scope(builder, |ui| {
+                    ui.set_width(380.0);
+                    crate::common::dialog_title(ui, "Set up sync again?");
+                    description(
+                        ui,
+                        "It closes on the server for every member; their files stay on their computers.",
+                    );
+                    let pressed = crate::common::dialog_footer(
+                        ui,
+                        vec![
+                            Btn::new("Cancel"),
+                            Btn::new("Close it and set up again")
+                                .variant(Variant::Destructive)
+                                .enabled(!screen.busy),
+                        ],
+                    );
+                    if pressed[1].clicked() {
+                        actions.push(FolderSyncAction::SetUpAgain);
+                        confirm = false;
+                    }
+                    if pressed[0].clicked() {
+                        confirm = false;
+                    }
+                });
+            },
+        );
+        // Escape closes this question, not the Settings under it.
+        crate::escape::keep(ui.ctx(), modal.response.layer_id);
+        if modal.should_close() {
+            confirm = false;
+        }
+    }
+    if confirm {
+        ui.data_mut(|data| data.insert_temp(confirm_id, true));
+    } else {
+        ui.data_mut(|data| data.remove::<bool>(confirm_id));
+    }
     for action in actions {
         app.folder_sync_action(action);
     }
@@ -419,7 +470,7 @@ mod tests {
 
     #[test]
     fn the_pending_count_reads_as_words() {
-        assert_eq!(pending_text(0), "All changes uploaded");
+        assert_eq!(pending_text(0), "Up to date");
         assert_eq!(pending_text(1), "1 change to upload");
         assert_eq!(pending_text(3), "3 changes to upload");
         assert_eq!(waiting_text(1), "1 change waits for space");

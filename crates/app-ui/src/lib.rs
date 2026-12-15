@@ -91,6 +91,8 @@ pub struct NouraUi {
     plugin_install: plugins::InstallView,
     /// The prompt that asks before a tool call the model wants runs.
     tool_prompt: ai::ToolPromptView,
+    /// The workspace whose options menu is open in the switcher.
+    switcher_options: Option<String>,
     orb_review: ai::OrbReviewView,
     tab_bar: tab_bar::TabBarView,
     side_panel: side_panel::SidePanelView,
@@ -133,6 +135,7 @@ impl NouraUi {
             settings: settings::SettingsView::default(),
             plugin_install: plugins::InstallView::default(),
             tool_prompt: ai::ToolPromptView::default(),
+            switcher_options: None,
             orb_review: ai::OrbReviewView::default(),
             tab_bar: tab_bar::TabBarView::default(),
             side_panel: side_panel::SidePanelView::default(),
@@ -189,7 +192,7 @@ impl NouraUi {
         &mut self.app
     }
 
-    /// The windows this one opened since the last call: with New Window,
+    /// The windows this one opened since the last call: with New window,
     /// or the workspace's other saved windows when it opened. The desktop
     /// shows each one.
     pub fn take_new_windows(&mut self) -> Vec<App> {
@@ -391,13 +394,13 @@ impl NouraUi {
         }
         let screen = self.app.screen().clone();
         let escape_kept = escape::begin_frame(ui.ctx());
-        // Without a workspace, only Quit and Close Window take their keys.
+        // Without a workspace, only Quit and Close window take their keys.
         // While Settings records a shortcut's keys, they go to Settings alone.
         if self.app.recording_shortcut().is_none() {
             self.dispatch_keys(ui, escape_kept);
         }
         if self.app.is_closed() {
-            // Close Window ran: the desktop stops showing this window.
+            // Close window ran: the desktop stops showing this window.
             return;
         }
         // A click on a tab's close button or in the tree can close a note
@@ -463,7 +466,7 @@ impl NouraUi {
     /// Carry out Quit: close the main window, which ends the app. Each
     /// frame does this; the desktop shell also calls it after menu
     /// choices, which can arrive while the window is hidden and draws no
-    /// frame. Close Window needs nothing here: the window has closed, see
+    /// frame. Close window needs nothing here: the window has closed, see
     /// [`Self::is_closed`], and the desktop stops showing it.
     pub fn close_requested_windows(&mut self, ctx: &egui::Context) {
         if self.app.take_quit() {

@@ -20,10 +20,8 @@ use crate::{
     CHANGED_ELSEWHERE, PAGE,
     dates::{self, Now},
     order,
-    project::{
-        Project, STATUSES as PROJECT_STATUSES, status_color, status_label as project_status_label,
-    },
-    reason, state, task_count,
+    project::{Project, STATUSES as PROJECT_STATUSES, status_color},
+    reason, state,
     tasks::{self, Refused, STATUSES, Task, status_label},
 };
 
@@ -120,20 +118,12 @@ pub(crate) fn render_workspace(id: &str, tab: ProjectTab) -> Vec<Node> {
     let project = Project::of(&object);
     let now = Now::read();
     let listed = tasks::list(Some(&project.id));
-    let summary = match &listed {
-        Ok(tasks) => format!(
-            "{} · {}",
-            project_status_label(&project.status),
-            task_count(tasks.len())
-        ),
-        Err(_) => project_status_label(&project.status),
-    };
 
     let heading = view.page_heading(
         View::ROOT,
         "title",
         &project.title,
-        Some(&summary),
+        None,
         Some(Icon::Folder),
     );
     // Child 0 of a page heading renders as the primary action on the far
@@ -819,7 +809,14 @@ fn move_card(project: &str, task: &str, status: &str, position: usize) {
         Ok(()) => None,
         Err(Refused::Changed) => Some(MOVE_CHANGED.to_owned()),
         Err(Refused::Off) => Some(TASKS_OFF.to_owned()),
-        Err(Refused::Other(message)) => Some(format!("Could not move the task. {message}")),
+        Err(Refused::Other(message)) => {
+            let message = message.trim();
+            Some(if message.is_empty() {
+                "Couldn't move the task.".to_owned()
+            } else {
+                format!("Couldn't move the task. {message}")
+            })
+        }
     };
     remember(project, |remembered| remembered.notice = notice);
 }
