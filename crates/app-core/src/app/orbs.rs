@@ -105,6 +105,15 @@ impl App {
             .set_lease_sites(std::sync::Arc::new(move || site.clone()));
     }
 
+    /// Where the open workspace's run blobs and browser state go, or none,
+    /// as the workspace's sync would say (sync-v2.md §35).
+    #[cfg(feature = "test-hooks")]
+    pub fn set_run_blob_site(&mut self, site: Option<crate::RunBlobSite>) {
+        self.session
+            .ai
+            .set_run_blob_sites(std::sync::Arc::new(move || site.clone()));
+    }
+
     /// Attempt the driver's checkpoint of `run` at `step` now, for a test
     /// of the lease fence.
     #[cfg(feature = "test-hooks")]

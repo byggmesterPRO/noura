@@ -763,47 +763,6 @@ fn stage_scope(engine: &WorkspaceEngine, orb: Option<&Orb>, skills: &[String]) -
     }
 }
 
-/// The folders in a run's scratch folder that can be rebuilt from a
-/// lockfile, relative to the scratch folder with `/` between names.
-fn rebuildable_folders(scratch: &Path) -> Vec<String> {
-    const NAMES: &[&str] = &["node_modules", ".venv", "target", ".cache", "dist"];
-    fn walk(folder: &Path, base: &Path, depth: usize, found: &mut Vec<String>) {
-        if depth > 6 {
-            return;
-        }
-        let Ok(entries) = std::fs::read_dir(folder) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            let Ok(file_type) = entry.file_type() else {
-                continue;
-            };
-            if !file_type.is_dir() || file_type.is_symlink() {
-                continue;
-            }
-            let name = entry.file_name();
-            let Some(name) = name.to_str() else {
-                continue;
-            };
-            if matches!(name, ".home" | ".tmp" | ".output" | ".git") {
-                continue;
-            }
-            let path = entry.path();
-            if NAMES.contains(&name) {
-                if let Ok(relative) = path.strip_prefix(base) {
-                    found.push(relative.to_string_lossy().replace('\\', "/"));
-                }
-                continue;
-            }
-            walk(&path, base, depth + 1, found);
-        }
-    }
-    let mut found = Vec::new();
-    walk(scratch, scratch, 0, &mut found);
-    found.sort();
-    found
-}
-
 /// A failed call's result.
 fn failed(code: &'static str, message: impl Into<String>) -> Settled {
     Settled::Failed {
@@ -1726,10 +1685,18 @@ impl Ai {
             .cloned()
             .map(Value::String)
             .collect();
-        let rebuildable: Vec<Value> = rebuildable_folders(commands.folders.scratch())
-            .into_iter()
-            .map(Value::String)
-            .collect();
+        let rebuildable: Vec<Value> =
+            orb_runtime::archive::detect_rebuildable(commands.folders.scratch(), &[])
+                .into_iter()
+                .map(|folder| {
+                    workspace_format::orb::RunRebuildable {
+                        path: folder.path,
+                        lockfile: folder.lockfile,
+                        command: folder.command,
+                    }
+                    .value()
+                })
+                .collect();
         let (manifest_version, toolchains) = match &commands.toolchains {
             Some(toolchains) => {
                 let used = toolchains.used();

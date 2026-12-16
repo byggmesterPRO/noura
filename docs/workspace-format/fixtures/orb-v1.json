@@ -47,7 +47,19 @@
         { "name": "manifest_version", "kind": "number", "nullable": true },
         { "name": "toolchains", "kind": {"list": "string"}, "default": [] },
         { "name": "programs", "kind": {"list": "string"}, "default": [] },
-        { "name": "rebuildable", "kind": {"list": "string"}, "default": [] },
+        {
+          "name": "rebuildable",
+          "kind": {
+            "list": {
+              "object": [
+                { "name": "path", "kind": "string" },
+                { "name": "lockfile", "kind": "string" },
+                { "name": "command", "kind": "string" }
+              ]
+            }
+          },
+          "default": []
+        },
         { "name": "base_archive", "kind": "string", "nullable": true },
         { "name": "delta_archive", "kind": "string", "nullable": true },
         { "name": "browser_state", "kind": "string", "nullable": true },
@@ -762,14 +774,14 @@
     {
       "name": "a rebuildable folder stays inside the scratch folder",
       "path": "Orbs/Builder/Runs/2026-12-14/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8t.md",
-      "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8t\ntype: orb-run\norb_id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nrebuildable:\n- ../outside\n---\n",
+      "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8t\ntype: orb-run\norb_id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nrebuildable:\n- path: ../outside\n  lockfile: package-lock.json\n  command: npm ci\n---\n",
       "valid": false,
       "problem": { "property": "rebuildable", "code": "invalid_rebuildable" }
     },
     {
       "name": "a run carries its epochs and environment",
       "path": "Orbs/Builder/Runs/2026-12-14/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8y.md",
-      "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8y\ntype: orb-run\norb_id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nstep: 2\nexecutor: 01jd8x3k9q2m7v4c6b1n0p5r8d\nepoch: 4\nstep_epochs:\n- 3\n- 4\nmanifest_version: 7\ntoolchains:\n- python · 3.13.18 · 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\n- node · 26.15.0 · fd61a03af4f77d870fc21e05e7e80678095c92d808cfb3b5c279ee04c74aca13\nprograms:\n- /usr/bin/git\n- /usr/bin/python3\nrebuildable:\n- node_modules\n- .venv\n- target\nbase_archive: 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\ndelta_archive: 60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752\nbrowser_state: b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6\nservices:\n- web · npm run dev\n---\n",
+      "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8y\ntype: orb-run\norb_id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nstep: 2\nexecutor: 01jd8x3k9q2m7v4c6b1n0p5r8d\nepoch: 4\nstep_epochs:\n- 3\n- 4\nmanifest_version: 7\ntoolchains:\n- python · 3.13.18 · 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\n- node · 26.15.0 · fd61a03af4f77d870fc21e05e7e80678095c92d808cfb3b5c279ee04c74aca13\nprograms:\n- /usr/bin/git\n- /usr/bin/python3\nrebuildable:\n- path: node_modules\n  lockfile: package-lock.json\n  command: npm ci\n- path: .venv\n  lockfile: uv.lock\n  command: uv sync\n- path: target\n  lockfile: Cargo.lock\n  command: cargo build --locked\nbase_archive: 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\ndelta_archive: 60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752\nbrowser_state: b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6\nservices:\n- web · npm run dev\n---\n",
       "valid": true,
       "run": {
         "orb_id": "orb_01jd8x3k9q2m7v4c6b1n0p5r8t",
@@ -790,7 +802,11 @@
           "node · 26.15.0 · fd61a03af4f77d870fc21e05e7e80678095c92d808cfb3b5c279ee04c74aca13"
         ],
         "programs": ["/usr/bin/git", "/usr/bin/python3"],
-        "rebuildable": ["node_modules", ".venv", "target"],
+        "rebuildable": [
+          { "path": "node_modules", "lockfile": "package-lock.json", "command": "npm ci" },
+          { "path": ".venv", "lockfile": "uv.lock", "command": "uv sync" },
+          { "path": "target", "lockfile": "Cargo.lock", "command": "cargo build --locked" }
+        ],
         "base_archive": "534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966",
         "delta_archive": "60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752",
         "browser_state": "b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6",

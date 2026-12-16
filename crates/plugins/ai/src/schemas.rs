@@ -83,7 +83,11 @@ pub(crate) const ORB_RUN_SCHEMA: &str = r#"{"properties":[
   {"name":"manifest_version","kind":"number","nullable":true},
   {"name":"toolchains","kind":{"list":"string"},"default":[]},
   {"name":"programs","kind":{"list":"string"},"default":[]},
-  {"name":"rebuildable","kind":{"list":"string"},"default":[]},
+  {"name":"rebuildable","kind":{"list":{"object":[
+    {"name":"path","kind":"string"},
+    {"name":"lockfile","kind":"string"},
+    {"name":"command","kind":"string"}
+  ]}},"default":[]},
   {"name":"base_archive","kind":"string","nullable":true},
   {"name":"delta_archive","kind":"string","nullable":true},
   {"name":"browser_state","kind":"string","nullable":true},

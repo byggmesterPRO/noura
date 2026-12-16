@@ -112,7 +112,11 @@ pub const ORB_RUN_SCHEMA: &str = r#"{"properties":[
   {"name":"manifest_version","kind":"number","nullable":true},
   {"name":"toolchains","kind":{"list":"string"},"default":[]},
   {"name":"programs","kind":{"list":"string"},"default":[]},
-  {"name":"rebuildable","kind":{"list":"string"},"default":[]},
+  {"name":"rebuildable","kind":{"list":{"object":[
+    {"name":"path","kind":"string"},
+    {"name":"lockfile","kind":"string"},
+    {"name":"command","kind":"string"}
+  ]}},"default":[]},
   {"name":"base_archive","kind":"string","nullable":true},
   {"name":"delta_archive","kind":"string","nullable":true},
   {"name":"browser_state","kind":"string","nullable":true},
@@ -1286,8 +1290,9 @@ pub struct OrbRun {
     pub toolchains: Vec<Toolchain>,
     /// The programs the run started, each once in start order.
     pub programs: Vec<String>,
-    /// The folders in its scratch folder it can rebuild from a lockfile.
-    pub rebuildable: Vec<String>,
+    /// The folders in its scratch folder it can rebuild from a lockfile
+    /// and how another device rebuilds them.
+    pub rebuildable: Vec<RunRebuildable>,
     /// The hash of its current base archive, when it has one.
     pub base_archive: Option<String>,
     /// The hash of its current delta archive, when it has one.
@@ -1440,6 +1445,26 @@ impl Service {
                 restart: restart.to_owned(),
             },
         )
+    }
+}
+
+/// One rebuildable folder a run's record lists: its path inside the
+/// scratch folder, its lockfile and the command that rebuilds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunRebuildable {
+    pub path: String,
+    pub lockfile: String,
+    pub command: String,
+}
+
+impl RunRebuildable {
+    /// The entry as the run record holds it.
+    pub fn value(&self) -> Value {
+        serde_json::json!({
+            "path": self.path,
+            "lockfile": self.lockfile,
+            "command": self.command,
+        })
     }
 }
 
@@ -1598,16 +1623,33 @@ pub fn read_orb_run(object: &WorkspaceObject) -> Result<OrbRun, OrbProblem> {
     };
     let rebuildable = match properties.get("rebuildable") {
         None | Some(Value::Null) => Vec::new(),
-        Some(Value::Array(entries)) => entries
-            .iter()
-            .map(|entry| {
-                entry
-                    .as_str()
-                    .filter(|path| crate::run_log::valid_change_path(path))
-                    .map(str::to_owned)
-            })
-            .collect::<Option<Vec<String>>>()
-            .ok_or_else(|| OrbProblem::new("rebuildable", "invalid_rebuildable"))?,
+        Some(Value::Array(entries)) => {
+            let mut folders = Vec::new();
+            for entry in entries {
+                let Some(path) = entry.get("path").and_then(Value::as_str) else {
+                    return Err(OrbProblem::new("rebuildable", "wrong_type"));
+                };
+                if !crate::run_log::valid_change_path(path) {
+                    return Err(OrbProblem::new("rebuildable", "invalid_rebuildable"));
+                }
+                let lockfile = entry
+                    .get("lockfile")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| OrbProblem::new("rebuildable", "wrong_type"))?
+                    .to_owned();
+                let command = entry
+                    .get("command")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| OrbProblem::new("rebuildable", "wrong_type"))?
+                    .to_owned();
+                folders.push(RunRebuildable {
+                    path: path.to_owned(),
+                    lockfile,
+                    command,
+                });
+            }
+            folders
+        }
         Some(_) => return Err(OrbProblem::new("rebuildable", "wrong_type")),
     };
     let hash = |name: &str| -> Result<Option<String>, OrbProblem> {
@@ -2037,7 +2079,11 @@ mod conformance {
                     "manifest_version": run.manifest_version,
                     "toolchains": run.toolchains.iter().map(Toolchain::entry).collect::<Vec<_>>(),
                     "programs": run.programs,
-                    "rebuildable": run.rebuildable,
+                    "rebuildable": run
+                        .rebuildable
+                        .iter()
+                        .map(RunRebuildable::value)
+                        .collect::<Vec<_>>(),
                     "base_archive": run.base_archive,
                     "delta_archive": run.delta_archive,
                     "browser_state": run.browser_state,
