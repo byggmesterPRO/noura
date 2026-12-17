@@ -4,14 +4,16 @@
 //! workspace…, centered in the window.
 
 use app_core::RecentWorkspace;
-use egui::{CentralPanel, RichText, Sense, Ui, WidgetInfo, accesskit::Role, vec2};
+use egui::{
+    CentralPanel, RichText, Sense, Stroke, StrokeKind, Ui, WidgetInfo, accesskit::Role, vec2,
+};
 
-use crate::theme::{SPACE_4, SPACE_8, SPACE_16};
+use crate::theme::{HAIRLINE, SPACE_0, SPACE_4, SPACE_8, SPACE_16, card_radius, control_sm_radius};
 use crate::{
     NouraUi,
     common::{self, Btn, NodeBounds, Size, Variant},
     icons,
-    theme::{BODY_SIZE, LARGE_TITLE_SIZE, Palette, SUPPORTING_SIZE, Weight, font, radius},
+    theme::{BODY_SIZE, LARGE_TITLE_SIZE, Palette, SUPPORTING_SIZE, Weight, font},
 };
 
 const WIDTH: f32 = 512.0 - 96.0;
@@ -46,7 +48,13 @@ fn contents(state: &mut NouraUi, ui: &mut Ui, problem: Option<&str>) {
     ui.vertical_centered(|ui| {
         ui.spacing_mut().item_spacing.y = SPACE_8;
         let (rect, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
-        ui.painter().rect_filled(rect, radius(1.4), palette.muted);
+        ui.painter().rect(
+            rect,
+            card_radius(),
+            palette.surface,
+            Stroke::new(HAIRLINE, palette.border),
+            StrokeKind::Inside,
+        );
         let glyph = egui::Rect::from_center_size(rect.center(), vec2(20.0, 20.0));
         icons::paint(ui.painter(), icon, glyph, palette.foreground, false);
         ui.add_space(SPACE_8);
@@ -106,11 +114,23 @@ fn contents(state: &mut NouraUi, ui: &mut Ui, problem: Option<&str>) {
             );
         });
         ui.add_space(SPACE_4);
-        for recent in &recents {
-            if recent_row(ui, recent, !busy).clicked() {
-                state.app.open_recent(&recent.workspace_id);
+        common::section_card(ui.ctx()).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = SPACE_0;
+            for (index, recent) in recents.iter().enumerate() {
+                if index > 0 {
+                    let y = ui.cursor().top();
+                    ui.painter().hline(
+                        ui.max_rect().x_range(),
+                        y,
+                        Stroke::new(HAIRLINE, palette.border),
+                    );
+                }
+                if recent_row(ui, recent, !busy).clicked() {
+                    state.app.open_recent(&recent.workspace_id);
+                }
             }
-        }
+        });
         ui.add_space(SPACE_8);
     }
 
@@ -166,11 +186,19 @@ fn recent_row(ui: &mut Ui, recent: &RecentWorkspace, enabled: bool) -> egui::Res
         .accesskit_node_builder(response.id, |node| node.set_description(described));
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        if enabled && response.hovered() {
-            painter.rect_filled(rect, crate::theme::pill(), palette.muted);
+        let inner = rect.shrink(SPACE_4);
+        let corner = control_sm_radius();
+        if enabled && response.is_pointer_button_down_on() {
+            painter.rect_filled(
+                inner,
+                corner,
+                common::mix(palette.control_hover, palette.foreground, 0.04),
+            );
+        } else if enabled && response.hovered() {
+            painter.rect_filled(inner, corner, palette.control_hover);
         }
         if response.has_focus() {
-            common::focus_ring(painter, rect, crate::theme::pill(), &palette);
+            common::focus_ring(painter, inner, corner, &palette);
         }
         let at = rect.min + vec2(8.0, 8.0);
         let below = at + vec2(0.0, name.size().y);

@@ -12,12 +12,12 @@ use app_core::account::{
     SIGN_IN_AGAIN, SignedInView,
 };
 use app_core::sync::recovery::KIT_WARNING;
-use egui::{RichText, TextEdit, Ui, UiBuilder, accesskit::Role};
+use egui::{RichText, TextEdit, Ui};
 
 use crate::FolderPicker;
-use crate::common::{Btn, NodeBounds, Size, Variant, description, primary_button};
+use crate::common::{Btn, Size, Variant, description, primary_button};
 use crate::theme::SPACE_8;
-use crate::theme::{Palette, TITLE_SIZE};
+use crate::theme::TITLE_SIZE;
 
 /// What the section remembers between frames.
 #[derive(Default)]
@@ -41,17 +41,11 @@ fn btn(ui: &mut Ui, label: &str, variant: Variant, enabled: bool) -> bool {
 }
 
 fn group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
-    crate::common::settings_group(ui, title, add);
+    crate::settings::card_group(ui, title, add);
 }
 
 fn alert(ui: &mut Ui, text: &str) {
-    let palette = Palette::of(ui.ctx());
-    let builder = UiBuilder::new()
-        .accessibility_role(Role::Alert)
-        .accessibility_label(text);
-    ui.bounded_scope(builder, |ui| {
-        ui.label(RichText::new(text).color(palette.destructive));
-    });
+    crate::settings::alert_box(ui, text);
 }
 
 /// A code both screens show, large enough to compare at a glance.
@@ -108,7 +102,7 @@ pub(crate) fn section(
         AccountPhase::SignedOut => signed_out(ui, &screen, view, &mut actions),
         AccountPhase::SigningIn { user_code } => {
             group(ui, "Signing in", |ui| {
-                ui.label("Check that your browser shows this code, then approve:");
+                ui.label("Confirm this code in your browser:");
                 code(ui, user_code);
                 if btn(ui, "Cancel", Variant::Ghost, true) {
                     actions.push(AccountAction::CancelSignIn);
@@ -170,7 +164,7 @@ pub(crate) fn section(
         }
         AccountPhase::KitLost => {
             group(ui, "This kit can't recover your account", |ui| {
-                ui.label("The server was restored from a backup that lacks your kit's devices. Reset your devices to go on.");
+                ui.label("The server backup doesn't include your kit's devices. Reset your devices to continue.");
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
                     if primary_button(ui, "Reset devices", !screen.busy).clicked() {
@@ -184,7 +178,7 @@ pub(crate) fn section(
         }
         AccountPhase::ChainStopped => {
             group(ui, "Sync stopped for your account", |ui| {
-                ui.label("The server's device list doesn't match this computer's, perhaps after a backup restore. Reset your devices to go on.");
+                ui.label("The server's device list doesn't match this computer. Reset your devices to continue.");
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
                     if primary_button(ui, "Reset devices", !screen.busy).clicked() {
@@ -269,7 +263,10 @@ fn workspaces_group(
     }
     let mut chosen = None;
     group(ui, "Your workspaces", |ui| {
-        for row in &view.workspaces {
+        for (index, row) in view.workspaces.iter().enumerate() {
+            if index > 0 {
+                ui.separator();
+            }
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
                 ui.label(&row.name);
@@ -407,7 +404,9 @@ fn invitation_group(
                         actions.push(AccountAction::CancelDownload);
                     }
                 } else {
-                    ui.label("You joined. Choose an empty folder, or the one you synced before the owner set it up again.");
+                    ui.label(
+                        "You joined. Choose an empty folder, or the folder you synced before.",
+                    );
                     if btn(ui, "Choose a folder", Variant::Default, !screen.busy) {
                         chosen = picker.pick_folder("Choose a folder for the workspace");
                     }
@@ -699,7 +698,10 @@ fn signed_in_section(
         });
     }
     group(ui, "Devices", |ui| {
-        for device in &view.devices {
+        for (index, device) in view.devices.iter().enumerate() {
+            if index > 0 {
+                ui.separator();
+            }
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
                 ui.label(RichText::new(device.title()).strong());
@@ -783,7 +785,7 @@ fn signed_in_section(
     }
     group(ui, "Recovery kit", |ui| match &view.kit {
         Some(kit) => {
-            ui.label(format!("Noura saved your kit to {}.", kit.path.display()));
+            ui.label(format!("Saved your kit to {}.", kit.path.display()));
             ui.label("Write this secret down now. Noura won't show it again:");
             code(ui, kit.secret.as_str());
             if btn(ui, "I wrote it down", Variant::Default, true) {

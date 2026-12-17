@@ -6,11 +6,20 @@
 
 use app_core::App;
 use app_core::members::{FolderEntry, Id, Level, MembersAction, MembersScreen, Role, role_name};
-use egui::{RichText, TextEdit, Ui, UiBuilder, accesskit};
+use egui::{RichText, Sense, Stroke, TextEdit, Ui, UiBuilder, accesskit, vec2};
 
 use crate::common::{Btn, NodeBounds, Size, Variant, description};
-use crate::theme::Palette;
-use crate::theme::SPACE_8;
+use crate::theme::{HAIRLINE, Palette, SPACE_8};
+
+fn hairline(ui: &mut Ui) {
+    let palette = Palette::of(ui.ctx());
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HAIRLINE), Sense::hover());
+    ui.painter().hline(
+        rect.x_range(),
+        rect.center().y,
+        Stroke::new(HAIRLINE, palette.border),
+    );
+}
 
 fn btn(ui: &mut Ui, label: &str, variant: Variant, enabled: bool) -> bool {
     Btn::new(label)
@@ -52,13 +61,7 @@ fn group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
 }
 
 fn alert(ui: &mut Ui, text: &str) {
-    let palette = Palette::of(ui.ctx());
-    let builder = UiBuilder::new()
-        .accessibility_role(accesskit::Role::Alert)
-        .accessibility_label(text);
-    ui.bounded_scope(builder, |ui| {
-        ui.label(RichText::new(text).color(palette.destructive));
-    });
+    crate::settings::alert_box(ui, text);
 }
 
 /// The button that gives a member `role`.
@@ -101,6 +104,7 @@ fn draw(
     view: &mut MembersView,
     actions: &mut Vec<MembersAction>,
 ) {
+    ui.spacing_mut().item_spacing.y = SPACE_8;
     if let Some(why) = &screen.unavailable {
         description(ui, why);
         return;
@@ -209,7 +213,10 @@ fn draw(
     approvals(ui, screen, actions, idle);
     ui.add_space(SPACE_8);
     ui.label(RichText::new("Members").strong());
-    for member in &screen.members {
+    for (index, member) in screen.members.iter().enumerate() {
+        if index > 0 {
+            hairline(ui);
+        }
         group(ui, &member.label, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
@@ -267,26 +274,30 @@ fn draw(
         });
         if screen.invitations.is_empty() {
             description(ui, "No open invitations.");
-        }
-        for invitation in &screen.invitations {
-            group(ui, &invitation.label, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing.x = SPACE_8;
-                    ui.label(&invitation.label);
-                    if invitation.sent_here && btn(ui, "Copy link", Variant::Outline, idle) {
-                        actions.push(MembersAction::CopyLink(invitation.invitation));
+        } else {
+            for (index, invitation) in screen.invitations.iter().enumerate() {
+                if index > 0 {
+                    hairline(ui);
+                }
+                group(ui, &invitation.label, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = SPACE_8;
+                        ui.label(&invitation.label);
+                        if invitation.sent_here && btn(ui, "Copy link", Variant::Outline, idle) {
+                            actions.push(MembersAction::CopyLink(invitation.invitation));
+                        }
+                        if btn(ui, "Revoke", Variant::Destructive, idle) {
+                            actions.push(MembersAction::Revoke(invitation.invitation));
+                        }
+                    });
+                    if !invitation.sent_here {
+                        description(ui, "Only the computer that sent it can approve.");
                     }
-                    if btn(ui, "Revoke", Variant::Destructive, idle) {
-                        actions.push(MembersAction::Revoke(invitation.invitation));
+                    if let Some(warning) = &invitation.returning {
+                        alert(ui, warning);
                     }
                 });
-                if !invitation.sent_here {
-                    description(ui, "Only the computer that sent it can approve.");
-                }
-                if let Some(warning) = &invitation.returning {
-                    alert(ui, warning);
-                }
-            });
+            }
         }
     }
     restricted(ui, screen, view, actions, idle);
@@ -311,7 +322,10 @@ fn approvals(ui: &mut Ui, screen: &MembersScreen, actions: &mut Vec<MembersActio
     ui.label(RichText::new("New members").strong());
     let Some(approval) = &screen.approval else {
         description(ui, "Check with the person you invited before you approve.");
-        for request in &screen.requests {
+        for (index, request) in screen.requests.iter().enumerate() {
+            if index > 0 {
+                hairline(ui);
+            }
             group(ui, &request.label, |ui| {
                 ui.label(&request.label);
                 if let Some(warning) = &request.returning {
@@ -388,7 +402,10 @@ fn restricted(
             }
         });
     }
-    for folder in &screen.folders {
+    for (index, folder) in screen.folders.iter().enumerate() {
+        if index > 0 {
+            hairline(ui);
+        }
         folder_row(ui, folder, view, actions, idle);
     }
     if screen.may_restrict {

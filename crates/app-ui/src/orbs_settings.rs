@@ -10,13 +10,14 @@ use egui::{
     Align, Id, Layout, RichText, Sense, TextEdit, Ui, UiBuilder, WidgetInfo, accesskit::Role,
 };
 
-use crate::theme::{BODY_SIZE, SPACE_4, SPACE_12, SUPPORTING_SIZE};
+use crate::theme::{BODY_SIZE, SPACE_4, SPACE_12, SPACE_16, SUPPORTING_SIZE, margin};
 use crate::{
     ai::alert,
     common::{
-        Btn, NodeBounds, Size, Variant, badge, description, dialog, dialog_footer, dialog_title,
-        field_label, settings_card, settings_group, switch,
+        Btn, NodeBounds, Size, Variant, description, dialog, dialog_footer, dialog_title,
+        field_label, section_card, switch,
     },
+    plugins::status_badge,
     theme::Palette,
 };
 
@@ -52,7 +53,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut OrbsSettingsView) {
     let skills = app.skills();
     let mut flipped: Option<(String, bool)> = None;
     let mut opened: Option<String> = None;
-    settings_group(ui, SKILLS, |ui| {
+    crate::settings::card_group(ui, SKILLS, |ui| {
         if let Some(problem) = &view.problem {
             alert(ui, problem);
         }
@@ -76,29 +77,33 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut OrbsSettingsView) {
     }
     let mut stop = false;
     let mut suggestions = app.ai_suggestions_on();
-    settings_card(ui, |ui| {
-        if let Some(problem) = &view.stop_problem {
-            alert(ui, problem);
-        }
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new("Suggestions")
-                    .size(BODY_SIZE)
-                    .color(Palette::of(ui.ctx()).foreground),
-            );
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if switch(ui, &mut suggestions, "Suggestions", true).changed()
-                    && let Err(error) = app.set_ai_suggestions(suggestions)
-                {
-                    view.stop_problem = Some(error.message);
-                }
+    section_card(ui.ctx())
+        .inner_margin(margin(SPACE_16))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = SPACE_12;
+            if let Some(problem) = &view.stop_problem {
+                alert(ui, problem);
+            }
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("Suggestions")
+                        .size(BODY_SIZE)
+                        .color(Palette::of(ui.ctx()).foreground),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if switch(ui, &mut suggestions, "Suggestions", true).changed()
+                        && let Err(error) = app.set_ai_suggestions(suggestions)
+                    {
+                        view.stop_problem = Some(error.message);
+                    }
+                });
             });
+            stop = Btn::new(STOP_ALL)
+                .variant(Variant::Destructive)
+                .show(ui)
+                .clicked();
         });
-        stop = Btn::new(STOP_ALL)
-            .variant(Variant::Destructive)
-            .show(ui)
-            .clicked();
-    });
     if stop {
         view.stop_problem = app.stop_all_orbs().err().map(|error| error.message);
     }
@@ -114,7 +119,7 @@ fn keep_running(ui: &mut Ui, app: &mut App, view: &mut OrbsSettingsView) {
     let mut add_runner = false;
     let mut problem = None;
     let runners = app.orbs_runners();
-    settings_group(ui, KEEP_GROUP, |ui| {
+    crate::settings::card_group(ui, KEEP_GROUP, |ui| {
         let palette = Palette::of(ui.ctx());
         ui.horizontal_top(|ui| {
             let switch_width = 32.0;
@@ -283,9 +288,9 @@ fn row(
                         *opened = Some(skill.name.clone());
                     }
                     if skill.problem.is_some() {
-                        badge(ui, "Invalid");
+                        status_badge(ui, "Invalid", false);
                     } else if skill.changed {
-                        badge(ui, "Changed");
+                        status_badge(ui, "Changed", true);
                     }
                 });
                 match (&skill.problem, &skill.description) {

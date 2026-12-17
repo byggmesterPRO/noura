@@ -7,18 +7,17 @@
 //! row with no box, a faint fill under the pointer and a thin line between
 //! neighbours.
 //!
-//! Tabs share the row evenly between their narrowest and widest, as in
-//! Safari and VS Code. Past their narrowest the row scrolls, with a
-//! trackpad or a mouse wheel and no scroll bar, and a button at its end
-//! lists every tab, as Obsidian's tab list and Chrome's tab search do. The
-//! active tab scrolls into sight when it changes, when the row's width
-//! changes and when a tab closes.
+//! Tabs share the row evenly between their narrowest and widest. Past
+//! their narrowest the row scrolls, with a trackpad or a mouse wheel and
+//! no scroll bar, and a button at its end lists every tab. The active tab
+//! scrolls into sight when it changes, when the row's width changes and
+//! when a tab closes.
 //!
 //! You reorder tabs by dragging them. The row is also the window's title
 //! bar, whose empty part moves the window, so a tab takes its own drags:
 //! a tab that only took clicks would leave the drag to the title bar under
 //! it, and the window would move. A tab dragged near either end of a row
-//! that scrolls scrolls it that way, as in Chrome and Safari.
+//! that scrolls scrolls it that way.
 
 use app_core::{App, TabId};
 use egui::{
@@ -31,7 +30,7 @@ use egui::{
 };
 
 use crate::common::NodeBounds;
-use crate::theme::{BODY_SIZE, Palette, Spacing, radius};
+use crate::theme::{BODY_SIZE, HAIRLINE, Palette, Spacing, control_sm_radius};
 use crate::theme::{SPACE_4, SPACE_12};
 
 /// The height of the tab bar.
@@ -370,7 +369,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TabBarView, end: f32) 
                         ui.painter().vline(
                             x,
                             (middle - 8.0)..=(middle + 8.0),
-                            Stroke::new(1.0, palette.border),
+                            Stroke::new(HAIRLINE, palette.sidebar_border),
                         );
                     }
                     if let Some(dragged) = &dragged {
@@ -544,15 +543,19 @@ fn nav_button(
     let response = ui.interact(target, Id::unique(("tab-nav", label)), sense);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
     let painter = ui.painter();
-    if enabled && response.hovered() {
-        painter.rect_filled(target, radius(0.6), palette.foreground.gamma_multiply(0.08));
+    let corner = control_sm_radius();
+    let pressed = enabled && response.is_pointer_button_down_on();
+    if pressed {
+        painter.rect_filled(target, corner, palette.sidebar_accent);
+    } else if enabled && response.hovered() {
+        painter.rect_filled(target, corner, palette.accent);
     }
     if enabled && response.has_focus() {
-        crate::common::focus_ring(painter, target, radius(0.6), palette);
+        crate::common::focus_ring(painter, target, corner, palette);
     }
     let color = if !enabled {
         palette.muted_foreground.gamma_multiply(0.35)
-    } else if response.hovered() {
+    } else if response.hovered() || pressed {
         palette.foreground
     } else {
         palette.muted_foreground
@@ -583,13 +586,17 @@ fn new_tab_button(
     });
     let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
     let painter = ui.painter();
-    if open || response.hovered() {
-        painter.rect_filled(target, radius(0.6), palette.foreground.gamma_multiply(0.08));
+    let corner = control_sm_radius();
+    let pressed = response.is_pointer_button_down_on();
+    if pressed {
+        painter.rect_filled(target, corner, palette.sidebar_accent);
+    } else if open || response.hovered() {
+        painter.rect_filled(target, corner, palette.accent);
     }
     if response.has_focus() {
-        crate::common::focus_ring(painter, target, radius(0.6), palette);
+        crate::common::focus_ring(painter, target, corner, palette);
     }
-    let color = if open || response.hovered() {
+    let color = if open || response.hovered() || pressed {
         palette.foreground
     } else {
         palette.muted_foreground
@@ -637,13 +644,17 @@ fn list_button(
     });
     let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
     let painter = ui.painter();
-    if open || response.hovered() {
-        painter.rect_filled(target, radius(0.6), palette.foreground.gamma_multiply(0.08));
+    let corner = control_sm_radius();
+    let pressed = response.is_pointer_button_down_on();
+    if pressed {
+        painter.rect_filled(target, corner, palette.sidebar_accent);
+    } else if open || response.hovered() {
+        painter.rect_filled(target, corner, palette.accent);
     }
     if response.has_focus() {
-        crate::common::focus_ring(painter, target, radius(0.6), palette);
+        crate::common::focus_ring(painter, target, corner, palette);
     }
-    let color = if open || response.hovered() {
+    let color = if open || response.hovered() || pressed {
         palette.foreground
     } else {
         palette.muted_foreground
@@ -796,12 +807,15 @@ pub(crate) fn draw_tab(
                     Stroke::new(1.0, palette.sidebar_border),
                     StrokeKind::Inside,
                 );
+        } else if response.is_pointer_button_down_on() {
+            let fill = Rect::from_min_max(rect.min + vec2(2.0, 0.0), rect.max - vec2(2.0, 4.0));
+            painter.rect_filled(fill, control_sm_radius(), palette.sidebar_accent);
         } else if hovered {
             let fill = Rect::from_min_max(rect.min + vec2(2.0, 0.0), rect.max - vec2(2.0, 4.0));
-            painter.rect_filled(fill, radius(0.8), palette.foreground.gamma_multiply(0.06));
+            painter.rect_filled(fill, control_sm_radius(), palette.accent);
         }
         if response.has_focus() {
-            crate::common::focus_ring(painter, rect.shrink(2.0), radius(0.6), palette);
+            crate::common::focus_ring(painter, rect.shrink(2.0), control_sm_radius(), palette);
         }
         let mut color = if active || hovered {
             palette.foreground
@@ -823,11 +837,7 @@ pub(crate) fn draw_tab(
                 palette.muted_foreground.gamma_multiply(0.6)
             };
             if close.hovered() {
-                painter.rect_filled(
-                    close_rect.expand(2.0),
-                    radius(0.4),
-                    palette.foreground.gamma_multiply(0.08),
-                );
+                painter.rect_filled(close_rect.expand(2.0), control_sm_radius(), palette.accent);
             }
             let cross = Rect::from_center_size(close_rect.center(), vec2(14.0, 14.0));
             crate::icons::paint(painter, crate::icons::CLOSE, cross, color, false);

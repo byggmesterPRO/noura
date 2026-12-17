@@ -1,25 +1,28 @@
-//! The docked right side panel (like Antigravity, Obsidian, and OpenCode):
-//! a full-height, resizable pane with its own tab strip, `+` quick-open menu,
-//! an inner collapsible menu button (showing the active tab's own plugin
-//! sidebar — Tasks views, Calendars, Projects, Chats — or a filterable file
-//! browser for files), and a top-right toggle button.
+//! The docked right side panel: a full-height, resizable pane with its own
+//! tab strip, `+` quick-open menu, an inner collapsible menu button
+//! (showing the active tab's own plugin sidebar — Tasks views, Calendars,
+//! Projects, Chats — or a filterable file browser for files), and a
+//! top-right toggle button.
 
 use app_core::{
     App, EntryKind, SIDE_PANEL_MAX_WIDTH, SIDE_PANEL_MIN_WIDTH, SideFileRow, TabContent,
 };
 use egui::{
-    CornerRadius, FontId, Frame, Margin, Panel, Popup, Rect, Response, RichText, ScrollArea, Sense,
-    Stroke, StrokeKind, TextEdit, Ui, UiBuilder, accesskit::Role,
+    CornerRadius, FontId, Frame, Panel, Popup, Rect, Response, RichText, ScrollArea, Sense, Stroke,
+    StrokeKind, TextEdit, Ui, UiBuilder, accesskit::Role,
     containers::scroll_area::ScrollBarVisibility, pos2, vec2,
 };
 
-use crate::theme::{SPACE_0, SPACE_4, SPACE_6, SPACE_8, SPACE_24, margin};
+use crate::theme::{
+    HAIRLINE, SPACE_0, SPACE_4, SPACE_6, SPACE_8, SPACE_16, SPACE_24, control_radius,
+    control_sm_radius, margin,
+};
 use crate::{
     NouraUi,
     common::{self, Btn, NodeBounds, Size, Variant, muted},
     icons,
     tab_bar::{BAR_HEIGHT, Look, Shown, draw_tab},
-    theme::{Palette, SIDEBAR_SIZE, Weight, font, radius},
+    theme::{Palette, SIDEBAR_SIZE, Weight, font},
     workspace,
 };
 
@@ -55,13 +58,21 @@ pub(crate) fn toggle_button(ui: &mut Ui, app: &mut App) {
         node.set_role(Role::Button);
         node.set_label(label);
     });
-    if response.hovered() {
-        ui.painter().rect_filled(rect, radius(0.8), palette.accent);
+    let corner = control_radius();
+    let pressed = response.is_pointer_button_down_on();
+    if pressed {
+        ui.painter().rect_filled(
+            rect,
+            corner,
+            common::mix(palette.accent, palette.foreground, 0.06),
+        );
+    } else if response.hovered() {
+        ui.painter().rect_filled(rect, corner, palette.accent);
     }
     if response.has_focus() && common::focus_visible(ui.ctx()) {
-        common::focus_ring(ui.painter(), rect, radius(0.8), &palette);
+        common::focus_ring(ui.painter(), rect, corner, &palette);
     }
-    let color = if open || response.hovered() {
+    let color = if open || response.hovered() || pressed {
         palette.foreground
     } else {
         palette.muted_foreground
@@ -74,7 +85,7 @@ pub(crate) fn toggle_button(ui: &mut Ui, app: &mut App) {
 
 /// Draw the compact inner menu toggle button inside the side panel's top bar
 /// (toggles the active side tab's plugin sidebar or the side panel's file
-/// browser, inspired by OpenCode's side-panel file-browser toggle).
+/// browser).
 fn menu_toggle_button(ui: &mut Ui, view: &mut SidePanelView) {
     let open = view.menu_open;
     let palette = Palette::of(ui.ctx());
@@ -89,13 +100,24 @@ fn menu_toggle_button(ui: &mut Ui, view: &mut SidePanelView) {
         node.set_role(Role::Button);
         node.set_label(label);
     });
-    if response.hovered() {
-        ui.painter().rect_filled(rect, radius(0.8), palette.accent);
+    let corner = control_radius();
+    let pressed = response.is_pointer_button_down_on();
+    if pressed {
+        ui.painter().rect_filled(
+            rect,
+            corner,
+            common::mix(palette.accent, palette.foreground, 0.06),
+        );
+    } else if response.hovered() {
+        ui.painter().rect_filled(rect, corner, palette.accent);
+    } else if open {
+        ui.painter()
+            .rect_filled(rect, corner, palette.sidebar_accent);
     }
     if response.has_focus() && common::focus_visible(ui.ctx()) {
-        common::focus_ring(ui.painter(), rect, radius(0.8), &palette);
+        common::focus_ring(ui.painter(), rect, corner, &palette);
     }
-    let color = if open || response.hovered() {
+    let color = if open || response.hovered() || pressed {
         palette.foreground
     } else {
         palette.muted_foreground
@@ -342,10 +364,21 @@ fn add_button(ui: &mut Ui, app: &mut App) {
         node.set_label("New side tab");
         node.set_has_popup(egui::accesskit::HasPopup::Menu);
     });
-    if response.hovered() {
-        ui.painter().rect_filled(rect, radius(0.8), palette.accent);
+    let corner = control_radius();
+    let pressed = response.is_pointer_button_down_on();
+    if pressed {
+        ui.painter().rect_filled(
+            rect,
+            corner,
+            common::mix(palette.accent, palette.foreground, 0.06),
+        );
+    } else if response.hovered() {
+        ui.painter().rect_filled(rect, corner, palette.accent);
     }
-    let color = if response.hovered() {
+    if response.has_focus() && common::focus_visible(ui.ctx()) {
+        common::focus_ring(ui.painter(), rect, corner, &palette);
+    }
+    let color = if response.hovered() || pressed {
         palette.foreground
     } else {
         palette.muted_foreground
@@ -430,7 +463,7 @@ fn body(state: &mut NouraUi, ui: &mut Ui) {
         ui.painter().vline(
             menu_rect.right() - 0.5,
             menu_rect.y_range(),
-            Stroke::new(1.0, palette.border),
+            Stroke::new(HAIRLINE, palette.sidebar_border),
         );
         let mut menu_ui = ui.new_child(
             UiBuilder::new()
@@ -457,9 +490,9 @@ fn body(state: &mut NouraUi, ui: &mut Ui) {
         return;
     };
     let page = matches!(content, TabContent::Page { .. });
-    let margin = if page { 0 } else { 16 };
+    let content_margin = if page { SPACE_0 } else { SPACE_16 };
     Frame::new()
-        .inner_margin(Margin::same(margin))
+        .inner_margin(margin(content_margin))
         .show(&mut content_ui, |ui| {
             workspace::render_tab_content(state, ui, id, &content, &place, true);
         });
@@ -577,11 +610,22 @@ fn draw_browser_row(ui: &mut Ui, row: &SideFileRow, selected: bool, palette: &Pa
         node.set_role(Role::Button);
         node.set_label(row.name.clone());
     });
-    if selected {
+    let corner = control_sm_radius();
+    let pressed = response.is_pointer_button_down_on();
+    if pressed {
+        ui.painter().rect_filled(
+            rect,
+            corner,
+            common::mix(palette.sidebar_accent, palette.foreground, 0.05),
+        );
+    } else if selected {
         ui.painter()
-            .rect_filled(rect, radius(0.8), palette.sidebar_accent);
+            .rect_filled(rect, corner, palette.sidebar_accent);
     } else if response.hovered() {
-        ui.painter().rect_filled(rect, radius(0.8), palette.accent);
+        ui.painter().rect_filled(rect, corner, palette.accent);
+    }
+    if response.has_focus() {
+        common::focus_ring(ui.painter(), rect, corner, palette);
     }
     let indent = 6.0 + row.depth as f32 * 12.0;
     let icon_color = if selected {
