@@ -10,11 +10,14 @@
 //! that would run without asking, and warns that nobody reviewed a plugin
 //! from GitHub; its keyboard starts on Cancel.
 
-use crate::theme::{SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_32, margin};
+use crate::theme::{
+    HAIRLINE, SPACE_0, SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_32,
+    control_radius, control_sm_radius, margin, margin_xy, pill,
+};
 use app_core::{App, CapabilityLine, Grant, PluginAction, PluginRow, PluginSource, UpdateCheck};
 use egui::{
-    Align, Frame, Id, Key, Layout, RichText, Spinner, Stroke, TextEdit, Ui, UiBuilder,
-    accesskit::Role,
+    Align, Frame, Id, Key, Layout, RichText, Sense, Spinner, Stroke, TextEdit, Ui, UiBuilder,
+    WidgetInfo, accesskit::Role, vec2,
 };
 
 /// What the install dialog says about a plugin from GitHub.
@@ -22,11 +25,9 @@ const UNREVIEWED: &str = "Nobody reviewed this plugin. Install it only if you tr
 
 use crate::{
     FolderPicker,
-    common::{Btn, NodeBounds, Size, Variant, description, muted, settings_card, settings_group},
+    common::{Btn, NodeBounds, Size, Variant, description, muted, section_card},
     icons,
-    theme::{
-        BODY_SIZE, LARGE_TITLE_SIZE, Palette, SUPPORTING_SIZE, TITLE_SIZE, Weight, font, radius,
-    },
+    theme::{BODY_SIZE, LARGE_TITLE_SIZE, Palette, SUPPORTING_SIZE, TITLE_SIZE, Weight, font},
 };
 
 /// What the install dialog remembers between frames.
@@ -111,24 +112,32 @@ pub(crate) fn section(
     let palette = Palette::of(ui.ctx());
     let builder = UiBuilder::new().accessibility_role(Role::List);
     let mut open = None;
-    ui.bounded_scope(builder, |ui| {
-        ui.spacing_mut().item_spacing.y = 0.0;
-        for (index, row) in rows.iter().enumerate() {
-            if index > 0 {
-                let y = ui.cursor().top();
-                ui.painter()
-                    .hline(ui.max_rect().x_range(), y, Stroke::new(1.0, palette.border));
-            }
-            let builder = UiBuilder::new().accessibility_role(Role::ListItem);
-            ui.push_id(("plugin-row", &row.id), |ui| {
-                ui.bounded_scope(builder, |ui| {
-                    if list_row(ui, app, row, workspace_open) {
-                        open = Some(row.id.clone());
+    if !rows.is_empty() {
+        section_card(ui.ctx()).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.bounded_scope(builder, |ui| {
+                ui.spacing_mut().item_spacing.y = SPACE_0;
+                for (index, row) in rows.iter().enumerate() {
+                    if index > 0 {
+                        let y = ui.cursor().top();
+                        ui.painter().hline(
+                            ui.max_rect().x_range(),
+                            y,
+                            Stroke::new(HAIRLINE, palette.border),
+                        );
                     }
-                });
+                    let builder = UiBuilder::new().accessibility_role(Role::ListItem);
+                    ui.push_id(("plugin-row", &row.id), |ui| {
+                        ui.bounded_scope(builder, |ui| {
+                            if list_row(ui, app, row, workspace_open) {
+                                open = Some(row.id.clone());
+                            }
+                        });
+                    });
+                }
             });
-        }
-    });
+        });
+    }
     if let Some(id) = open {
         app.show_plugin_details(Some(&id));
     }
@@ -142,13 +151,13 @@ fn list_row(ui: &mut Ui, app: &mut App, row: &PluginRow, workspace_open: bool) -
     let palette = Palette::of(ui.ctx());
     let mut enabled = row.enabled;
     let mut open = false;
-    ui.add_space(SPACE_16);
+    ui.add_space(SPACE_12);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = SPACE_16;
         let width = ui.available_width() - 32.0 - 16.0;
         // The name and the summary end 8 points before the chevron, cut
         // short when the row is narrower than they are.
-        let room = (width - 40.0 - 16.0 - 16.0 - 8.0).max(0.0);
+        let room = (width - 36.0 - 8.0 - 16.0 - 8.0).max(0.0);
         let line = |text: String, font: egui::FontId| {
             egui::WidgetText::from(text).into_galley(
                 ui,
@@ -165,18 +174,31 @@ fn list_row(ui: &mut Ui, app: &mut App, row: &PluginRow, workspace_open: bool) -
         response.widget_info(|| egui::WidgetInfo::labeled(Role::Button, true, &label));
         if ui.is_rect_visible(rect) {
             let painter = ui.painter();
+            if response.is_pointer_button_down_on() {
+                painter.rect_filled(
+                    rect,
+                    control_sm_radius(),
+                    crate::common::mix(palette.control_hover, palette.foreground, 0.04),
+                );
+            } else if response.hovered() {
+                painter.rect_filled(rect, control_sm_radius(), palette.control_hover);
+            }
             let icon = egui::Rect::from_center_size(
-                egui::pos2(rect.left() + 20.0, rect.center().y),
+                egui::pos2(rect.left() + 18.0, rect.center().y),
                 egui::vec2(20.0, 20.0),
             );
             icons::paint(
                 painter,
                 plugin_icon(row),
                 icon,
-                palette.muted_foreground,
+                if row.enabled {
+                    palette.foreground
+                } else {
+                    palette.muted_foreground
+                },
                 false,
             );
-            let left = rect.left() + 40.0 + 16.0;
+            let left = rect.left() + 36.0 + 8.0;
             painter.galley(egui::pos2(left, rect.top()), name, palette.foreground);
             painter.galley(
                 egui::pos2(left, rect.top() + 24.0),
@@ -195,15 +217,16 @@ fn list_row(ui: &mut Ui, app: &mut App, row: &PluginRow, workspace_open: bool) -
                 false,
             );
             if response.has_focus() {
-                crate::common::focus_ring(painter, rect.expand(2.0), radius(1.0), &palette);
+                crate::common::focus_ring(painter, rect.expand(2.0), control_radius(), &palette);
             }
         }
         open = response.clicked();
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.add_space(SPACE_12);
             crate::common::switch(ui, &mut enabled, &row.name, workspace_open);
         });
     });
-    ui.add_space(SPACE_16);
+    ui.add_space(SPACE_12);
     if enabled != row.enabled {
         app.act_on_plugin(&row.id, PluginAction::SetEnabled(enabled));
     }
@@ -248,11 +271,22 @@ fn details_page(
         ui.vertical(|ui| {
             ui.set_width(ui.available_width() - 48.0);
             ui.spacing_mut().item_spacing.y = SPACE_4;
-            ui.label(RichText::new(&row.name).font(font(
-                ui.ctx(),
-                LARGE_TITLE_SIZE,
-                Weight::Semibold,
-            )));
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = SPACE_8;
+                ui.label(crate::theme::text(
+                    ui.ctx(),
+                    &row.name,
+                    LARGE_TITLE_SIZE,
+                    Weight::Semibold,
+                ));
+                if row.shipped {
+                    status_badge(ui, "Built-in", true);
+                } else if row.release.is_some() {
+                    status_badge(ui, "GitHub", false);
+                } else if row.folder.is_some() {
+                    status_badge(ui, "Local", false);
+                }
+            });
             description(ui, &plugin_summary(row));
         });
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
@@ -269,9 +303,12 @@ fn details_page(
     // The plugin's own Settings page, when enabled and declared.
     let plugin_section = format!("plugin-settings:{}", row.id);
     if row.enabled && pages.pass.frame.settings(&plugin_section).is_some() {
-        settings_card(ui, |ui| {
-            crate::plugin_view::show_settings(ui, app, pages.pass, &plugin_section);
-        });
+        section_card(ui.ctx())
+            .inner_margin(margin(SPACE_16))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                crate::plugin_view::show_settings(ui, app, pages.pass, &plugin_section);
+            });
         ui.add_space(SPACE_24);
     }
 
@@ -305,7 +342,7 @@ fn install_groups(ui: &mut Ui, app: &mut App, picker: &mut dyn FolderPicker, add
     group(ui, "Install from a folder", |ui| {
         description(
             ui,
-            "A folder with a plugin.toml. Noura reloads each new build.",
+            "Choose a folder with plugin.toml. Noura reloads new builds.",
         );
         pick = Btn::new("Install from folder\u{2026}").show(ui).clicked();
     });
@@ -314,7 +351,7 @@ fn install_groups(ui: &mut Ui, app: &mut App, picker: &mut dyn FolderPicker, add
     }
     let mut download = false;
     group(ui, "Install from GitHub", |ui| {
-        description(ui, "Noura shows what it asks for before installing.");
+        description(ui, "Review requested permissions before installing.");
         let typed = !address.trim().is_empty();
         ui.horizontal(|ui| {
             let button = Btn::new("Install from GitHub\u{2026}").enabled(typed);
@@ -359,14 +396,14 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
                     ui.add_space(SPACE_16);
                 }
                 if !row.approved.is_empty() {
-                    settings_group(ui, "Permissions", |ui| {
+                    group(ui, "Permissions", |ui| {
                         if let Some(grant) = grant_lines(ui, &row.approved, "Revoke") {
                             action = Some(PluginAction::Revoke(grant));
                         }
                     });
                 }
                 if !row.revoked.is_empty() {
-                    settings_group(ui, "Revoked permissions", |ui| {
+                    group(ui, "Revoked permissions", |ui| {
                         if let Some(grant) = grant_lines(ui, &row.revoked, "Allow") {
                             action = Some(PluginAction::Allow(grant));
                         }
@@ -377,7 +414,7 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
                         action = Some(update);
                     }
                 } else if !row.update.is_empty() {
-                    settings_group(ui, "Pending update", |ui| {
+                    group(ui, "Pending update", |ui| {
                         capabilities(ui, &row.update);
                         ui.horizontal(|ui| {
                             if Btn::new("Allow and install")
@@ -398,7 +435,7 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
                         });
                     });
                 }
-                settings_group(ui, "Details", |ui| {
+                group(ui, "Details", |ui| {
                     ui.horizontal(|ui| {
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y =
@@ -456,7 +493,7 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
                     crate::common::dialog_title(ui, &format!("Uninstall {}?", row.name));
                     description(
                         ui,
-                        "Its code and permissions leave this computer. Its settings stay in the workspace.",
+                        "Removes the plugin and its permissions from this computer. Workspace settings stay.",
                     );
                     let pressed = crate::common::dialog_footer(
                         ui,
@@ -570,7 +607,7 @@ fn release_update(ui: &mut Ui, row: &PluginRow) -> Option<PluginAction> {
     }
     let newer = row.newer.as_ref()?;
     let mut action = None;
-    settings_group(ui, "Update available", |ui| {
+    group(ui, "Update available", |ui| {
         ui.label(format!("Version {newer} is available."));
         let install = if row.update.is_empty() {
             format!("Install version {newer}")
@@ -623,8 +660,8 @@ pub(crate) fn install_dialog(ui: &mut Ui, app: &mut App, view: &mut InstallView)
             ui.bounded_scope(builder, |ui| {
                 ui.set_width(420.0);
                 let title = match &install.problem {
-                    Some(_) => "Noura can't install this plugin".to_owned(),
-                    None if install.downloading => "Downloading the plugin\u{2026}".to_owned(),
+                    Some(_) => "Couldn't install plugin".to_owned(),
+                    None if install.downloading => "Downloading plugin\u{2026}".to_owned(),
                     None => format!("Install {}?", install.name),
                 };
                 ui.label(RichText::new(title).font(crate::theme::font(
@@ -676,22 +713,26 @@ pub(crate) fn install_dialog(ui: &mut Ui, app: &mut App, view: &mut InstallView)
 /// What a plugin asks for, and that it gets nothing more.
 fn capability_list(ui: &mut Ui, lines: &[CapabilityLine]) {
     if lines.is_empty() {
-        ui.label("It asks for no capabilities.");
+        ui.label("Requests no capabilities.");
         return;
     }
     ui.label("It asks to:");
     capabilities(ui, lines);
     ui.add_space(SPACE_4);
-    description(ui, "It gets only these capabilities.");
+    description(ui, "Only these capabilities are granted.");
 }
 
 /// A caution in a frame of its own.
 fn warning(ui: &mut Ui, text: &str) {
     let palette = Palette::of(ui.ctx());
     Frame::new()
-        .stroke(Stroke::new(1.0, palette.destructive))
-        .corner_radius(radius(1.0))
-        .inner_margin(margin(SPACE_8))
+        .fill(palette.destructive.gamma_multiply(0.08))
+        .stroke(Stroke::new(
+            HAIRLINE,
+            palette.destructive.gamma_multiply(0.3),
+        ))
+        .corner_radius(control_sm_radius())
+        .inner_margin(margin_xy(SPACE_12, SPACE_8))
         .show(ui, |ui| {
             ui.add(egui::Label::new(text).wrap());
         });
@@ -752,16 +793,35 @@ fn review_lines(lines: &[CapabilityLine]) -> Vec<(String, &str)> {
 
 /// A problem, read out by screen readers as it appears.
 fn alert(ui: &mut Ui, text: &str) {
-    let palette = Palette::of(ui.ctx());
-    let builder = UiBuilder::new()
-        .accessibility_role(Role::Alert)
-        .accessibility_label(text);
-    ui.bounded_scope(builder, |ui| {
-        ui.label(RichText::new(text).color(palette.destructive));
-    });
+    crate::settings::alert_box(ui, text);
 }
 
 /// A titled group of controls.
 fn group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
-    crate::common::settings_group(ui, title, add);
+    crate::settings::card_group(ui, title, add);
+}
+
+/// A compact pill badge using `brand_soft` when `accent` is true, or `muted`
+/// for secondary tags.
+pub(crate) fn status_badge(ui: &mut Ui, text: &str, accent: bool) -> egui::Response {
+    let palette = Palette::of(ui.ctx());
+    let (fill, ink) = if accent {
+        (palette.brand_soft, palette.brand)
+    } else {
+        (palette.muted, palette.muted_foreground)
+    };
+    let galley = ui.painter().layout_no_wrap(
+        text.to_owned(),
+        font(ui.ctx(), SUPPORTING_SIZE, Weight::Medium),
+        ink,
+    );
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(galley.size().x + SPACE_16, 20.0), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        painter.rect_filled(rect, pill(), fill);
+        painter.galley(rect.center() - galley.size() / 2.0, galley, ink);
+    }
+    response
 }

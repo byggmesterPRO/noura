@@ -18,7 +18,8 @@ use crate::{
     icons, keys,
     platform_metrics::{MAC_WINDOW_BUTTON_FIRST_CENTER, MAC_WINDOW_BUTTON_PITCH},
     theme::{
-        ICON as ICON_SIZE, Palette, RAIL_ITEM as ITEM_SIZE, SPACE_0, SPACE_4, SPACE_8, radius,
+        ICON as ICON_SIZE, Palette, RAIL_ITEM as ITEM_SIZE, SPACE_0, SPACE_4, SPACE_8,
+        control_radius, pill,
     },
 };
 
@@ -119,7 +120,7 @@ fn paint_count(painter: &egui::Painter, rect: Rect, count: u32) {
         vec2(width, 16.0),
     );
     let orange = crate::theme::plugin_color(painter.ctx(), app_core::PluginColor::Orange);
-    painter.rect_filled(badge, 8.0, orange);
+    painter.rect_filled(badge, pill(), orange);
     painter.galley(badge.center() - galley.size() / 2.0, galley, Color32::WHITE);
 }
 
@@ -233,16 +234,33 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App) {
 
             if ui.is_rect_visible(rect) {
                 let painter = ui.painter();
-                if is_current || response.hovered() {
-                    painter.rect_filled(rect, radius(1.4), palette.sidebar_accent);
+                let corner = control_radius();
+                let pressed = response.is_pointer_button_down_on();
+                if pressed {
+                    painter.rect_filled(
+                        rect,
+                        corner,
+                        crate::common::mix(palette.sidebar_accent, palette.foreground, 0.06),
+                    );
+                } else if is_current {
+                    painter.rect_filled(rect, corner, palette.sidebar_accent);
+                } else if response.hovered() {
+                    painter.rect_filled(rect, corner, palette.sidebar_accent.gamma_multiply(0.75));
+                }
+                if is_current {
+                    let cue = Rect::from_center_size(
+                        pos2(slot.left() + 1.5, rect.center().y),
+                        vec2(3.0, 14.0),
+                    );
+                    painter.rect_filled(cue, pill(), palette.brand);
                 }
                 if response.has_focus() {
-                    crate::common::focus_ring(painter, rect, radius(1.4), &palette);
+                    crate::common::focus_ring(painter, rect, corner, &palette);
                 }
-                let mut color = if is_current || response.hovered() {
+                let mut color = if is_current || response.hovered() || pressed {
                     palette.foreground
                 } else {
-                    palette.foreground.gamma_multiply(0.7)
+                    palette.muted_foreground
                 };
                 if dragging {
                     color = color.gamma_multiply(0.4);
@@ -328,16 +346,24 @@ fn foot_button(
     let palette = Palette::of(ui.ctx());
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        if response.hovered() {
-            painter.rect_filled(rect, radius(1.4), palette.sidebar_accent);
+        let corner = control_radius();
+        let pressed = response.is_pointer_button_down_on();
+        if pressed {
+            painter.rect_filled(
+                rect,
+                corner,
+                crate::common::mix(palette.sidebar_accent, palette.foreground, 0.06),
+            );
+        } else if response.hovered() {
+            painter.rect_filled(rect, corner, palette.sidebar_accent);
         }
         if response.has_focus() {
-            crate::common::focus_ring(painter, rect, radius(1.4), &palette);
+            crate::common::focus_ring(painter, rect, corner, &palette);
         }
-        let color = if response.hovered() {
+        let color = if response.hovered() || pressed {
             palette.foreground
         } else {
-            palette.foreground.gamma_multiply(0.7)
+            palette.muted_foreground
         };
         let square = Rect::from_center_size(rect.center(), vec2(ICON_SIZE, ICON_SIZE));
         icons::paint(painter, icon, square, color, false);

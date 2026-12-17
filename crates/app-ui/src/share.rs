@@ -8,14 +8,18 @@ use app_core::shares::{
     DEFAULT_SHARE_DAYS, Digest, NoteLinkEntry, ShareAction, WorkspaceLinkEntry,
 };
 use egui::{
-    Align, Id, Key, Layout, Pos2, Rect, RichText, Sense, Ui, UiBuilder, accesskit::Role, pos2, vec2,
+    Align, Frame, Id, Key, Layout, Pos2, Rect, RichText, Sense, Stroke, Ui, UiBuilder,
+    accesskit::Role, pos2, vec2,
 };
 
 use crate::common::{
-    self, Btn, NodeBounds, Size, Variant, description, dialog_footer, dialog_title, field_label,
-    muted,
+    self, Btn, NodeBounds, Size, Variant, callout_frame, description, dialog_footer, dialog_title,
+    field_label, muted, section_card,
 };
-use crate::theme::{HAIRLINE, Palette, ROW_HEIGHT, SPACE_4, SPACE_8, SUPPORTING_SIZE, spacing};
+use crate::theme::{
+    HAIRLINE, Palette, ROW_HEIGHT, SPACE_0, SPACE_4, SPACE_8, SPACE_12, SUPPORTING_SIZE, margin_xy,
+    spacing,
+};
 
 /// Draws the share dialog while it's open, and copies a new link once.
 pub(crate) fn dialog(ui: &mut Ui, app: &mut App) {
@@ -38,10 +42,7 @@ pub(crate) fn dialog(ui: &mut Ui, app: &mut App) {
         dialog_title(ui, &format!("Share \u{201c}{}\u{201d}", screen.note));
         if let Some(why) = &screen.unavailable {
             description(ui, why);
-            let pressed = dialog_footer(
-                ui,
-                vec![Btn::new("Done").variant(Variant::Default)],
-            );
+            let pressed = dialog_footer(ui, vec![Btn::new("Done").variant(Variant::Default)]);
             if pressed[0].clicked() {
                 actions.push(ShareAction::Close);
             }
@@ -49,7 +50,7 @@ pub(crate) fn dialog(ui: &mut Ui, app: &mut App) {
         }
         description(
             ui,
-            "Anyone with the link can read this note as it is now, without an account. Images aren't shared.",
+            "Anyone with the link can read this snapshot without an account. Images aren't shared.",
         );
         ui.add_space(SPACE_8);
         let mut days = screen.days.clamp(1, DEFAULT_SHARE_DAYS);
@@ -67,32 +68,73 @@ pub(crate) fn dialog(ui: &mut Ui, app: &mut App) {
             actions.push(ShareAction::Create);
         }
         if let Some(notice) = &screen.notice {
-            ui.label(notice);
+            callout_frame(ui.ctx()).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(notice);
+            });
         }
         if let Some(problem) = &screen.problem {
-            ui.label(RichText::new(problem).color(palette.destructive));
+            crate::settings::alert_box(ui, problem);
         }
         if !screen.links.is_empty() {
             ui.add_space(SPACE_8);
             field_label(ui, "This note's links");
-            for link in &screen.links {
-                if let Some(action) = note_link_row(ui, link, !screen.busy) {
-                    match action {
-                        LinkAction::Copy => actions.push(ShareAction::Copy(link.token_hash)),
-                        LinkAction::Update => actions.push(ShareAction::Update(link.token_hash)),
-                        LinkAction::Revoke => confirm_revoke = Some(link.token_hash),
+            section_card(ui.ctx()).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing.y = SPACE_0;
+                for (index, link) in screen.links.iter().enumerate() {
+                    if index > 0 {
+                        let y = ui.cursor().top();
+                        ui.painter().hline(
+                            ui.max_rect().x_range(),
+                            y,
+                            Stroke::new(HAIRLINE, palette.border),
+                        );
                     }
+                    Frame::new()
+                        .inner_margin(margin_xy(SPACE_12, SPACE_8))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            if let Some(action) = note_link_row(ui, link, !screen.busy) {
+                                match action {
+                                    LinkAction::Copy => {
+                                        actions.push(ShareAction::Copy(link.token_hash));
+                                    }
+                                    LinkAction::Update => {
+                                        actions.push(ShareAction::Update(link.token_hash));
+                                    }
+                                    LinkAction::Revoke => confirm_revoke = Some(link.token_hash),
+                                }
+                            }
+                        });
                 }
-            }
+            });
         }
         if !screen.workspace_links.is_empty() {
             ui.add_space(SPACE_8);
             field_label(ui, "All links in this workspace");
-            for link in &screen.workspace_links {
-                if workspace_link_row(ui, link, !screen.busy) {
-                    confirm_revoke = Some(link.token_hash);
+            section_card(ui.ctx()).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing.y = SPACE_0;
+                for (index, link) in screen.workspace_links.iter().enumerate() {
+                    if index > 0 {
+                        let y = ui.cursor().top();
+                        ui.painter().hline(
+                            ui.max_rect().x_range(),
+                            y,
+                            Stroke::new(HAIRLINE, palette.border),
+                        );
+                    }
+                    Frame::new()
+                        .inner_margin(margin_xy(SPACE_12, SPACE_8))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            if workspace_link_row(ui, link, !screen.busy) {
+                                confirm_revoke = Some(link.token_hash);
+                            }
+                        });
                 }
-            }
+            });
         }
         let pressed = dialog_footer(ui, vec![Btn::new("Done")]);
         if pressed[0].clicked() {

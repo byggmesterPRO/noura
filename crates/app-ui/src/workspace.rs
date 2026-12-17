@@ -21,8 +21,8 @@ use crate::{
     tab_bar::{self},
     theme::{
         HAIRLINE, ICON, Palette, RAIL_WIDTH, SPACE_0, SPACE_4, SPACE_6, SPACE_8, SPACE_16,
-        SPACE_24, TITLE_BAR_HEIGHT, TITLE_BUTTON, TITLE_SIZE, Weight, centered, font, margin,
-        radius,
+        SPACE_24, TITLE_BAR_HEIGHT, TITLE_BUTTON, TITLE_SIZE, Weight, centered, control_radius,
+        font, margin,
     },
     tree,
 };
@@ -355,13 +355,21 @@ fn sidebar_toggle_button(ui: &mut Ui, app: &mut app_core::App, rect: Rect) {
     let response = ui.interact(rect, Id::unique("sidebar-toggle"), Sense::click_and_drag());
     let label = if open { "Hide sidebar" } else { "Show sidebar" };
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
-    if response.hovered() {
-        ui.painter().rect_filled(rect, radius(0.8), palette.accent);
+    let corner = control_radius();
+    let pressed = response.is_pointer_button_down_on();
+    if pressed {
+        ui.painter().rect_filled(
+            rect,
+            corner,
+            common::mix(palette.accent, palette.foreground, 0.05),
+        );
+    } else if response.hovered() {
+        ui.painter().rect_filled(rect, corner, palette.accent);
     }
     if response.has_focus() && common::focus_visible(ui.ctx()) {
-        common::focus_ring(ui.painter(), rect, radius(0.8), &palette);
+        common::focus_ring(ui.painter(), rect, corner, &palette);
     }
-    let color = if response.hovered() {
+    let color = if response.hovered() || pressed {
         palette.foreground
     } else {
         palette.muted_foreground
@@ -533,11 +541,19 @@ fn switcher(state: &mut NouraUi, ui: &mut Ui, rect: Rect) {
     let mut options_for = state.switcher_options.take();
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        if trigger.hovered() || menu_open {
-            painter.rect_filled(rect, radius(1.0), palette.sidebar_accent);
+        let corner = control_radius();
+        let pressed = trigger.is_pointer_button_down_on();
+        if pressed {
+            painter.rect_filled(
+                rect,
+                corner,
+                common::mix(palette.sidebar_accent, palette.foreground, 0.05),
+            );
+        } else if trigger.hovered() || menu_open {
+            painter.rect_filled(rect, corner, palette.sidebar_accent);
         }
         if trigger.has_focus() && common::focus_visible(ui.ctx()) {
-            common::focus_ring(painter, rect, radius(1.0), &palette);
+            common::focus_ring(painter, rect, corner, &palette);
         }
         // The square sits as far in from the switcher's start as from its
         // top and bottom.

@@ -6,11 +6,10 @@
 
 use app_core::App;
 use app_core::folder_sync::{FolderSyncAction, FolderSyncPhase, HeldChoice};
-use egui::{RichText, Ui, UiBuilder, accesskit::Role};
+use egui::{Ui, UiBuilder, accesskit::Role};
 
-use crate::common::{Btn, NodeBounds, Size, Variant, description, primary_button};
-use crate::theme::Palette;
-use crate::theme::SPACE_8;
+use crate::common::{Btn, NodeBounds, Size, Variant, description, primary_button, section_card};
+use crate::theme::{SPACE_8, SPACE_16, SPACE_24, margin};
 
 fn btn(ui: &mut Ui, label: &str, variant: Variant, enabled: bool) -> bool {
     Btn::new(label)
@@ -22,17 +21,11 @@ fn btn(ui: &mut Ui, label: &str, variant: Variant, enabled: bool) -> bool {
 }
 
 fn group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
-    crate::common::settings_group(ui, title, add);
+    crate::settings::card_group(ui, title, add);
 }
 
 fn alert(ui: &mut Ui, text: &str) {
-    let palette = Palette::of(ui.ctx());
-    let builder = UiBuilder::new()
-        .accessibility_role(Role::Alert)
-        .accessibility_label(text);
-    ui.bounded_scope(builder, |ui| {
-        ui.label(RichText::new(text).color(palette.destructive));
-    });
+    crate::settings::alert_box(ui, text);
 }
 
 /// How many changes wait, in words.
@@ -137,14 +130,22 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
     }
     match screen.phase {
         FolderSyncPhase::Unavailable => {
-            crate::common::settings_card(ui, |ui| {
-                ui.label("Sync is end-to-end encrypted. Sign in to turn it on.");
-            });
+            section_card(ui.ctx())
+                .inner_margin(margin(SPACE_16))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label("Sync is end-to-end encrypted. Sign in to turn it on.");
+                });
+            ui.add_space(SPACE_24);
         }
         FolderSyncPhase::Unreachable => {
-            crate::common::settings_card(ui, |ui| {
-                ui.label("Can't reach the sync server. Noura keeps trying.");
-            });
+            section_card(ui.ctx())
+                .inner_margin(margin(SPACE_16))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label("Can't reach the sync server. Noura keeps trying.");
+                });
+            ui.add_space(SPACE_24);
         }
         FolderSyncPhase::Off => {
             if !screen.on_account.is_empty() {
@@ -270,7 +271,10 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                 {
                     description(ui, "Every file is in sync across your devices.");
                 }
-                for conflict in &screen.conflicts {
+                for (index, conflict) in screen.conflicts.iter().enumerate() {
+                    if index > 0 {
+                        ui.separator();
+                    }
                     ui.label(format!("{} has two versions. Keep:", conflict.path));
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing.x = SPACE_8;
@@ -287,7 +291,10 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
             });
             if !screen.stopped_notes.is_empty() {
                 group(ui, "Notes waiting for you", |ui| {
-                    for note in &screen.stopped_notes {
+                    for (index, note) in screen.stopped_notes.iter().enumerate() {
+                        if index > 0 {
+                            ui.separator();
+                        }
                         ui.label(if note.outside {
                             format!(
                                 "A rename took {} outside its shared folder, so its file stays where it is.",
@@ -314,7 +321,10 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
             }
             if !screen.held.is_empty() {
                 group(ui, "Versions to check", |ui| {
-                    for held in &screen.held {
+                    for (index, held) in screen.held.iter().enumerate() {
+                        if index > 0 {
+                            ui.separator();
+                        }
                         ui.label(format!("{} differs from the synced version:", held.path));
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing.x = SPACE_8;
@@ -336,7 +346,10 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
             }
             if !screen.held_roots.is_empty() {
                 group(ui, "Folders waiting for you", |ui| {
-                    for root in &screen.held_roots {
+                    for (index, root) in screen.held_roots.iter().enumerate() {
+                        if index > 0 {
+                            ui.separator();
+                        }
                         let folder = if root.folder.is_empty() {
                             "The workspace folder"
                         } else {
@@ -372,7 +385,10 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
             }
             if !screen.archived.is_empty() {
                 group(ui, "Versions from an earlier sync", |ui| {
-                    for archived in &screen.archived {
+                    for (index, archived) in screen.archived.iter().enumerate() {
+                        if index > 0 {
+                            ui.separator();
+                        }
                         ui.label(&archived.path);
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = SPACE_8;
@@ -391,7 +407,10 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     ui,
                     "Deleted on another device while this one was away",
                     |ui| {
-                        for path in &screen.deleted_away {
+                        for (index, path) in screen.deleted_away.iter().enumerate() {
+                            if index > 0 {
+                                ui.separator();
+                            }
                             ui.label(path);
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = SPACE_8;
@@ -458,7 +477,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     crate::common::dialog_title(ui, "Set up sync again?");
                     description(
                         ui,
-                        "It closes on the server for every member; their files stay on their computers.",
+                        "Closes sync on the server for all members. Their local files stay.",
                     );
                     let pressed = crate::common::dialog_footer(
                         ui,
