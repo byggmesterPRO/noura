@@ -991,10 +991,6 @@ pub(crate) fn settings_card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
 
 /// An elevated surface card with zero inner margin so row lists with
 /// hairline dividers sit flush inside.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "used by Phase 2 screen updates")
-)]
 pub(crate) fn section_card(ctx: &egui::Context) -> Frame {
     let palette = Palette::of(ctx);
     let dark = ctx.theme() == egui::Theme::Dark;
@@ -1007,10 +1003,6 @@ pub(crate) fn section_card(ctx: &egui::Context) -> Frame {
 }
 
 /// A subtle inline callout frame with soft brand tint and a hairline border.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "used by Phase 2 screen updates")
-)]
 pub(crate) fn callout_frame(ctx: &egui::Context) -> Frame {
     let palette = Palette::of(ctx);
     Frame::new()
