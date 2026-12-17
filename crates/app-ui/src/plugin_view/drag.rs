@@ -6,12 +6,12 @@
 use std::sync::Arc;
 
 use egui::{
-    Align2, DragAndDrop, FontId, Id, LayerId, Order, Pos2, Rect, Response, Stroke, StrokeKind, Ui,
-    UiBuilder, accesskit::Role, pos2, vec2,
+    Align2, CornerRadius, DragAndDrop, FontId, Id, LayerId, Order, Pos2, Rect, Response, Stroke,
+    StrokeKind, Ui, UiBuilder, accesskit::Role, pos2, vec2,
 };
 
 use crate::common::NodeBounds;
-use crate::theme::{BODY_SIZE, Palette, radius};
+use crate::theme::{BODY_SIZE, HAIRLINE, Palette, control_sm_radius, surface_shadow};
 
 /// What a drag carries: the board or list it started in, and the card or
 /// item, by node ID, with the label it shows.
@@ -60,7 +60,8 @@ pub(super) fn finish(ui: &Ui) {
 pub(super) fn indicator(ui: &mut Ui, left: Pos2, width: f32, label: &str) {
     let palette = Palette::of(ui.ctx());
     let rect = Rect::from_min_size(left - vec2(0.0, 1.0), vec2(width, 2.0));
-    ui.painter().rect_filled(rect, radius(0.2), palette.primary);
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(1), palette.brand);
     let builder = UiBuilder::new()
         .id_salt("drop-indicator")
         .max_rect(rect)
@@ -86,11 +87,14 @@ pub(super) fn follow_pointer(ui: &Ui, label: &str) {
     );
     let size = galley.size() + vec2(20.0, 12.0);
     let rect = Align2::LEFT_TOP.anchor_size(pos2(at.x + 12.0, at.y + 8.0), size);
+    let dark = ui.visuals().dark_mode;
+    let corner = control_sm_radius();
+    painter.add(surface_shadow(dark).as_shape(rect, corner));
     painter.rect(
         rect,
-        radius(0.6),
+        corner,
         palette.popover,
-        Stroke::new(1.0, palette.border),
+        Stroke::new(HAIRLINE, palette.border),
         StrokeKind::Inside,
     );
     painter.galley(rect.min + vec2(10.0, 6.0), galley, palette.foreground);

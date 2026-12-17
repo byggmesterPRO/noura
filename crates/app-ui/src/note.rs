@@ -13,17 +13,17 @@ use app_core::{
 };
 use editor_egui::{Editor, MdConfig, RemoteCursor, SpellChecker};
 use egui::{
-    Color32, Event, Frame, Id, Key, Modifiers, Panel, RichText, ScrollArea, Stroke, TextEdit, Ui,
+    Color32, Event, Frame, Id, Key, Modifiers, Panel, RichText, ScrollArea, TextEdit, Ui,
     UiBuilder,
     accesskit::{Action, NodeId, Role},
     text::{CCursor, CCursorRange},
     text_edit::TextEditState,
 };
 
-use crate::theme::{SPACE_6, SPACE_8, SPACE_12, SPACE_16, margin, margin_xy};
+use crate::theme::{SPACE_6, SPACE_8, SPACE_12, SPACE_16, card_frame, margin, margin_xy};
 use crate::{
     common::{Btn, NodeBounds, Size, Variant, muted},
-    theme::{Palette, SUPPORTING_SIZE, TITLE_SIZE, radius},
+    theme::{Palette, SUPPORTING_SIZE, TITLE_SIZE},
 };
 
 /// The height of the line the note's name sits on.
@@ -219,7 +219,7 @@ pub(crate) fn show(
             ui.add_space(ui.available_height() / 3.0);
             muted(ui, &message);
             ui.add_space(SPACE_8);
-            retry = ui.button("Try again").clicked();
+            retry = Btn::new("Try again").show(ui).clicked();
         });
         if retry {
             app.retry_note(tab);
@@ -455,15 +455,12 @@ fn properties_notice(ui: &mut Ui, app: &App, tab: TabId) {
         return;
     };
     let title = "Properties can\u{2019}t be read";
-    let palette = Palette::of(ui.ctx());
     let builder = UiBuilder::new()
         .accessibility_role(Role::Alert)
         .accessibility_label(title);
     ui.bounded_scope(builder, |ui| {
-        Frame::new()
-            .stroke(Stroke::new(1.0, palette.border))
-            .corner_radius(radius(1.0))
-            .inner_margin(margin(SPACE_12))
+        card_frame(ui.ctx())
+            .inner_margin(margin_xy(SPACE_16, SPACE_12))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(RichText::new(title).strong());
@@ -741,10 +738,7 @@ fn banner(ui: &mut Ui, title: &str, text: &str, problem: Option<&str>, button: &
         .accessibility_label(title);
     let clicked = ui
         .bounded_scope(builder, |ui| {
-            Frame::new()
-                .fill(palette.popover)
-                .stroke(Stroke::new(1.0, palette.border))
-                .corner_radius(crate::theme::pill())
+            card_frame(ui.ctx())
                 .inner_margin(margin_xy(SPACE_16, SPACE_12))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -947,10 +941,8 @@ fn save_notice(ui: &mut Ui, app: &mut App, tab: TabId) {
         .accessibility_role(Role::Alert)
         .accessibility_label("Changes aren\u{2019}t saved");
     ui.bounded_scope(builder, |ui| {
-        Frame::new()
-            .stroke(Stroke::new(1.0, palette.border))
-            .corner_radius(radius(1.0))
-            .inner_margin(margin(SPACE_12))
+        card_frame(ui.ctx())
+            .inner_margin(margin_xy(SPACE_16, SPACE_12))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(
@@ -959,7 +951,7 @@ fn save_notice(ui: &mut Ui, app: &mut App, tab: TabId) {
                         .color(palette.destructive),
                 );
                 ui.label(&problem.reason);
-                if ui.button("Try again").clicked() {
+                if Btn::new("Try again").size(Size::Sm).show(ui).clicked() {
                     app.save_note_now(tab);
                 }
             });

@@ -13,7 +13,7 @@ use egui::{
 };
 
 use super::Kit;
-use crate::theme::{SPACE_12, SPACE_16};
+use crate::theme::{HAIRLINE, SPACE_12, SPACE_16};
 use crate::{
     common::{NodeBounds, mix},
     theme::{BODY_SIZE, Palette, Weight, font, pill as pill_radius},
@@ -155,16 +155,18 @@ pub(super) fn pill(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     });
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        let fill = if *open || response.hovered() {
-            palette.secondary
+        let fill = if response.is_pointer_button_down_on() {
+            mix(palette.control_hover, palette.foreground, 0.04)
+        } else if *open || response.hovered() {
+            palette.control_hover
         } else {
-            palette.background
+            palette.control
         };
         painter.rect_filled(rect, pill_radius(), fill);
         painter.rect_stroke(
             rect,
             pill_radius(),
-            Stroke::new(1.0, palette.border),
+            Stroke::new(HAIRLINE, palette.border),
             egui::StrokeKind::Inside,
         );
         if response.has_focus() {
@@ -236,7 +238,7 @@ pub(super) fn page_with_side_panel(
     ui.painter().vline(
         panel.left(),
         panel.y_range(),
-        Stroke::new(1.0, palette.border),
+        Stroke::new(HAIRLINE, palette.border),
     );
     let inside = Rect::from_min_max(pos2(panel.left() + 1.0, panel.top()), panel.max);
     let mut panel_ui = ui.new_child(

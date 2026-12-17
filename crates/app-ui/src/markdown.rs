@@ -22,8 +22,10 @@ use egui::{
     cache::{ComputerMut, FrameCache},
 };
 
-use crate::theme::{BODY_SIZE, Palette, TITLE_SIZE, radius};
-use crate::theme::{SPACE_4, SPACE_8, SPACE_12, margin, margin_xy};
+use crate::theme::{
+    BODY_SIZE, HAIRLINE, Palette, SPACE_4, SPACE_8, SPACE_12, SPACE_24, TITLE_SIZE, card_radius,
+    control_sm_radius, margin, margin_xy, tracking,
+};
 
 /// The deepest that quotes and lists nest before their content shows as
 /// plain text, which keeps parsing and drawing from recursing without
@@ -278,7 +280,8 @@ fn draw_block(ui: &mut Ui, block: &Block, clicked: &mut Option<String>) {
         Block::Code(code) => {
             Frame::new()
                 .fill(palette.muted)
-                .corner_radius(radius(0.6))
+                .stroke(Stroke::new(HAIRLINE, palette.border))
+                .corner_radius(control_sm_radius())
                 .inner_margin(margin(SPACE_8))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -287,8 +290,8 @@ fn draw_block(ui: &mut Ui, block: &Block, clicked: &mut Option<String>) {
         }
         Block::Quote(blocks) => {
             Frame::new()
-                .stroke(Stroke::new(1.0, palette.border))
-                .corner_radius(radius(0.6))
+                .stroke(Stroke::new(HAIRLINE, palette.border))
+                .corner_radius(control_sm_radius())
                 .inner_margin(margin_xy(SPACE_12, SPACE_4))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -320,8 +323,9 @@ fn draw_block(ui: &mut Ui, block: &Block, clicked: &mut Option<String>) {
 fn draw_table(ui: &mut Ui, rows: &[Vec<Vec<Run>>], palette: &Palette) {
     let semibold = crate::theme::font(ui.ctx(), BODY_SIZE, crate::theme::Weight::Semibold);
     Frame::new()
-        .stroke(Stroke::new(1.0, palette.border))
-        .corner_radius(radius(0.6))
+        .fill(palette.surface)
+        .stroke(Stroke::new(HAIRLINE, palette.border))
+        .corner_radius(card_radius())
         .inner_margin(margin_xy(SPACE_12, SPACE_8))
         .show(ui, |ui| {
             egui::ScrollArea::horizontal()
@@ -329,7 +333,7 @@ fn draw_table(ui: &mut Ui, rows: &[Vec<Vec<Run>>], palette: &Palette) {
                 .auto_shrink([true, true])
                 .show(ui, |ui| {
                     egui::Grid::new(ui.next_auto_id())
-                        .spacing(egui::vec2(24.0, 8.0))
+                        .spacing(egui::vec2(SPACE_24, SPACE_8))
                         .show(ui, |ui| {
                             for (index, row) in rows.iter().enumerate() {
                                 for cell in row {
@@ -362,6 +366,9 @@ fn draw_runs(ui: &mut Ui, runs: &[Run], size: f32, heading: bool, clicked: &mut 
                     size,
                     crate::theme::Weight::Semibold,
                 ));
+            }
+            if heading && !run.code {
+                text = text.extra_letter_spacing(tracking(size));
             }
             if run.strong || heading {
                 text = text.strong();

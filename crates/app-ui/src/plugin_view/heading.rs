@@ -7,7 +7,7 @@ use super::{
     Kit,
     menu::{Look, styled_button},
 };
-use crate::theme::{SPACE_4, SPACE_8, SPACE_16};
+use crate::theme::{HAIRLINE, SPACE_4, SPACE_8, SPACE_16};
 use crate::{
     common::NodeBounds,
     icons,
@@ -158,7 +158,7 @@ pub(super) fn heading(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                             .layout(Layout::right_to_left(Align::Center)),
                     );
                     controls(&mut end, node, page, kit);
-                    let room = row.width() - end.min_rect().width() - 16.0;
+                    let room = row.width() - end.min_rect().width() - SPACE_16;
                     ui.scope(|ui| {
                         ui.set_max_width(room.max(0.0));
                         ui.add(egui::Label::new(job).truncate());
@@ -189,7 +189,7 @@ pub(super) fn heading(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             let width = ui.max_rect().x_range().expand(24.0);
             if !kit.in_column {
                 ui.painter()
-                    .hline(width, y, egui::Stroke::new(1.0, palette.border));
+                    .hline(width, y, egui::Stroke::new(HAIRLINE, palette.border));
             }
             // What follows starts at the line, as under the legacy header.
             let gap = y - ui.cursor().top();

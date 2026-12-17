@@ -23,13 +23,16 @@ use app_core::{
     date_time_fields, date_time_value,
 };
 use egui::{
-    Id, Key, Modifiers, RichText, TextEdit, Ui, UiBuilder, accesskit::Role,
-    text_edit::TextEditState, vec2,
+    Align2, Color32, Id, Key, Modifiers, Rect, RichText, Sense, Stroke, TextEdit, Ui, UiBuilder,
+    WidgetInfo, accesskit::Role, pos2, text_edit::TextEditState, vec2,
 };
 
 use super::{Kit, boxed};
-use crate::common::{self, NodeBounds, primary_button};
-use crate::theme::{SPACE_4, SPACE_12, margin_xy};
+use crate::common::{self, NodeBounds, mix, primary_button};
+use crate::theme::{
+    BODY_SIZE, HAIRLINE, Palette, ROW_HEIGHT, SPACE_4, SPACE_12, Weight, font, margin_xy,
+    popover_frame, spacing,
+};
 
 /// What an input remembers between frames, in egui's memory under its ID.
 #[derive(Clone)]
@@ -300,7 +303,7 @@ fn picker_at(
     });
     let mut picked = None;
     egui::Popup::menu(&trigger)
-        .frame(common::menu_frame(ui.ctx()))
+        .frame(popover_frame(ui.ctx()))
         .align(align)
         .gap(SPACE_4)
         .show(|ui| {
@@ -347,7 +350,7 @@ pub(super) fn input(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     match value {
         InputValue::Checkbox(_) => {
             let mut checked = matches!(draft.shown, InputValue::Checkbox(true));
-            if ui.checkbox(&mut checked, label.as_str()).changed() {
+            if checkbox(ui, &mut checked, label.as_str()).changed() {
                 draft.shown = InputValue::Checkbox(checked);
             }
         }
@@ -372,7 +375,7 @@ pub(super) fn input(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                         let mut picked = None;
                         for choice in choices {
                             let chosen = chosen_id.as_deref() == Some(choice.id.as_str());
-                            if ui.radio(chosen, choice.label.as_str()).clicked() && !chosen {
+                            if radio(ui, chosen, choice.label.as_str()).clicked() && !chosen {
                                 picked = Some(choice.id.clone());
                             }
                         }
@@ -432,7 +435,7 @@ pub(super) fn input(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                 kit,
                 id.with("date"),
                 label,
-                "Choose a date",
+                "Choose date",
                 held.as_deref(),
             ) {
                 let next = InputValue::Date(day.map(|day| day.to_string()));
@@ -579,4 +582,118 @@ pub(super) fn name_field(ui: &mut Ui, node: &ViewNode, label: &str, value: &str,
         kit.events.push(event);
     }
     ui.data_mut(|data| data.insert_temp(id, draft));
+}
+
+/// A Noura checkbox with its 16 px rounded box and label.
+fn checkbox(ui: &mut Ui, checked: &mut bool, label: &str) -> egui::Response {
+    let palette = Palette::of(ui.ctx());
+    let enabled = ui.is_enabled();
+    let gap = spacing(ui.ctx()).gap_icon;
+    let galley = ui.painter().layout_no_wrap(
+        label.to_owned(),
+        font(ui.ctx(), BODY_SIZE, Weight::Regular),
+        palette.foreground,
+    );
+    let box_side = 16.0;
+    let width = (box_side + gap + galley.size().x).min(ui.available_width());
+    let height = ROW_HEIGHT.max(galley.size().y);
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, mut response) = ui.allocate_exact_size(vec2(width, height), sense);
+    if response.clicked() {
+        *checked = !*checked;
+        response.mark_changed();
+    }
+    response.widget_info(|| WidgetInfo::selected(Role::CheckBox, enabled, *checked, label));
+    if ui.is_rect_visible(rect) {
+        let box_rect = Rect::from_center_size(
+            pos2(rect.left() + box_side / 2.0, rect.center().y),
+            vec2(box_side, box_side),
+        );
+        super::rows::paint_checkbox_box(ui, box_rect, &response, *checked, None, &palette);
+        let at = Align2::LEFT_CENTER
+            .anchor_size(pos2(box_rect.right() + gap, rect.center().y), galley.size());
+        let ink = if enabled {
+            palette.foreground
+        } else {
+            palette.foreground.gamma_multiply(0.5)
+        };
+        ui.painter().galley(at.min, galley, ink);
+    }
+    response
+}
+
+/// A Noura radio button with its 16 px ring and label.
+fn radio(ui: &mut Ui, chosen: bool, label: &str) -> egui::Response {
+    let palette = Palette::of(ui.ctx());
+    let enabled = ui.is_enabled();
+    let gap = spacing(ui.ctx()).gap_icon;
+    let galley = ui.painter().layout_no_wrap(
+        label.to_owned(),
+        font(ui.ctx(), BODY_SIZE, Weight::Regular),
+        palette.foreground,
+    );
+    let side = 16.0;
+    let width = (side + gap + galley.size().x).min(ui.available_width());
+    let height = ROW_HEIGHT.max(galley.size().y);
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
+    response.widget_info(|| WidgetInfo::selected(Role::RadioButton, enabled, chosen, label));
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let center = pos2(rect.left() + side / 2.0, rect.center().y);
+        let circle = Rect::from_center_size(center, vec2(side, side));
+        let pressed = enabled && response.is_pointer_button_down_on();
+        let hovered = enabled && response.hovered();
+        if response.has_focus() {
+            common::focus_ring(painter, circle, crate::theme::pill(), &palette);
+        }
+        if chosen {
+            let fill = if pressed {
+                mix(palette.brand, palette.foreground, 0.12)
+            } else if hovered {
+                mix(palette.brand, Color32::WHITE, 0.12)
+            } else {
+                palette.brand
+            };
+            painter.circle_filled(center, side / 2.0, fill);
+            painter.circle_filled(center, 3.0, palette.primary_foreground);
+        } else {
+            let fill = if pressed {
+                palette.control_hover
+            } else if hovered {
+                palette.accent
+            } else {
+                palette.control
+            };
+            let stroke_color = if pressed || hovered {
+                palette.brand
+            } else {
+                palette.border
+            };
+            let stroke_width = if pressed || hovered { 1.5 } else { HAIRLINE };
+            painter.circle(
+                center,
+                side / 2.0 - stroke_width / 2.0,
+                fill,
+                Stroke::new(stroke_width, stroke_color),
+            );
+        }
+        let at = Align2::LEFT_CENTER
+            .anchor_size(pos2(circle.right() + gap, rect.center().y), galley.size());
+        let ink = if enabled {
+            palette.foreground
+        } else {
+            palette.foreground.gamma_multiply(0.5)
+        };
+        painter.galley(at.min, galley, ink);
+    }
+    response
 }

@@ -21,11 +21,13 @@ use egui::{
 };
 
 use super::Kit;
-use crate::theme::{SPACE_4, SPACE_6, SPACE_8, margin};
+use crate::theme::{
+    SPACE_4, SPACE_6, SPACE_8, control_radius, control_sm_radius, margin, popover_frame,
+};
 use crate::{
-    common::{self, NodeBounds},
+    common::{self, NodeBounds, mix},
     icons,
-    theme::{BODY_SIZE, MENU_ROW, Palette, SUPPORTING_SIZE, Weight, font, pill, radius},
+    theme::{BODY_SIZE, MENU_ROW, Palette, SUPPORTING_SIZE, Weight, font},
 };
 
 /// How wide the popup is, its frame included.
@@ -184,7 +186,7 @@ fn picker(ui: &mut Ui, node: &ViewNode, parts: &Parts, kit: &mut Kit, align: Rec
         .kind(PopupKind::Popup)
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
         .style(crate::theme::menu_style)
-        .frame(common::menu_frame(ui.ctx()))
+        .frame(popover_frame(ui.ctx()))
         .align(align)
         .gap(SPACE_4)
         .width(WIDTH)
@@ -243,15 +245,20 @@ fn trigger(ui: &mut Ui, text: &str) -> Response {
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         if response.has_focus() {
-            common::focus_ring(painter, rect, pill(), &palette);
+            common::focus_ring(painter, rect, control_sm_radius(), &palette);
         }
         if response.hovered() || response.is_pointer_button_down_on() {
-            let fill = if dark {
+            let base = if dark {
                 palette.muted.gamma_multiply(0.5)
             } else {
                 palette.muted
             };
-            painter.rect_filled(rect, pill(), fill);
+            let fill = if response.is_pointer_button_down_on() {
+                mix(base, palette.foreground, 0.04)
+            } else {
+                base
+            };
+            painter.rect_filled(rect, control_sm_radius(), fill);
         }
         let at = pos2(rect.left() + pad, rect.center().y - galley.size().y / 2.0);
         painter.galley(at, galley, palette.foreground);
@@ -556,8 +563,15 @@ fn option_row(ui: &mut Ui, picker: Id, row: &Row, at: (usize, usize)) -> Respons
     if !ui.is_rect_visible(rect) {
         return response;
     }
-    if row.highlighted {
-        ui.painter().rect_filled(rect, radius(1.4), palette.accent);
+    if response.is_pointer_button_down_on() {
+        ui.painter().rect_filled(
+            rect,
+            control_radius(),
+            mix(palette.accent, palette.foreground, 0.04),
+        );
+    } else if row.highlighted {
+        ui.painter()
+            .rect_filled(rect, control_radius(), palette.accent);
     }
     // Room for the check at the end.
     let inner = Rect::from_min_max(

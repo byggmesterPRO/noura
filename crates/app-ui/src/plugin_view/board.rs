@@ -11,8 +11,7 @@
 
 use app_core::{PluginColor, PluginEvent, PluginMove, Target, ViewKind, ViewNode};
 use egui::{
-    Align2, Color32, Pos2, Rect, Response, ScrollArea, Sense, Shadow, Stroke, Ui, UiBuilder,
-    WidgetInfo,
+    Align2, Pos2, Rect, Response, ScrollArea, Sense, Stroke, Ui, UiBuilder, WidgetInfo,
     accesskit::{Action, HasPopup, Role},
     pos2, vec2,
 };
@@ -21,8 +20,11 @@ use super::{
     Kit, drag, menu,
     rows::{ListKey, key_filter, take_keys, text},
 };
-use crate::common::NodeBounds;
-use crate::theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font, pill, plugin_color, radius};
+use crate::common::{NodeBounds, mix};
+use crate::theme::{
+    BODY_SIZE, HAIRLINE, Palette, SUPPORTING_SIZE, Weight, card_radius, font, pill, plugin_color,
+    surface_shadow,
+};
 use crate::theme::{SPACE_8, SPACE_16};
 
 /// A column's width and the space between columns.
@@ -523,12 +525,14 @@ fn paint_column(ui: &Ui, rect: Rect, _body: Rect, column: &Column, palette: &Pal
         return;
     }
     let painter = ui.painter();
-    let corner = radius(1.2);
+    let dark = ui.visuals().dark_mode;
+    let corner = card_radius();
+    painter.add(surface_shadow(dark).as_shape(rect, corner));
     painter.rect(
         rect,
         corner,
-        palette.sidebar,
-        Stroke::new(1.0, palette.border.gamma_multiply(0.75)),
+        palette.surface,
+        Stroke::new(HAIRLINE, palette.border),
         egui::StrokeKind::Inside,
     );
     let count = text(
@@ -543,11 +547,11 @@ fn paint_column(ui: &Ui, rect: Rect, _body: Rect, column: &Column, palette: &Pal
         pos2(rect.right() - 12.0 - pill_w / 2.0, header_mid),
         vec2(pill_w, 20.0),
     );
-    painter.rect_filled(pill_rect, pill(), palette.background);
+    painter.rect_filled(pill_rect, pill(), palette.muted);
     painter.rect_stroke(
         pill_rect,
         pill(),
-        Stroke::new(1.0, palette.border.gamma_multiply(0.7)),
+        Stroke::new(HAIRLINE, palette.border),
         egui::StrokeKind::Inside,
     );
     let at = Align2::CENTER_CENTER.anchor_size(pill_rect.center(), count.size());
@@ -591,12 +595,8 @@ fn paint_card(
     }
     let painter = ui.painter();
     let dark = ui.visuals().dark_mode;
-    let corner = radius(0.9);
-    let base_fill = if dark {
-        palette.popover
-    } else {
-        palette.background
-    };
+    let corner = card_radius();
+    let pressed = !lifted && response.is_pointer_button_down_on();
     let (fill, stroke_color, foreground) = if lifted {
         (
             palette.muted.gamma_multiply(0.6),
@@ -604,30 +604,30 @@ fn paint_card(
             palette.muted_foreground,
         )
     } else if selected {
-        (base_fill, palette.ring, palette.foreground)
+        (palette.surface, palette.brand, palette.foreground)
+    } else if pressed {
+        (
+            mix(palette.control_hover, palette.foreground, 0.04),
+            palette.brand,
+            palette.foreground,
+        )
     } else if response.hovered() {
         (
-            base_fill,
+            palette.control_hover,
             palette.ring.gamma_multiply(0.65),
             palette.foreground,
         )
     } else {
-        (base_fill, palette.border, palette.foreground)
+        (palette.surface, palette.border, palette.foreground)
     };
-    if !dark && !lifted {
-        let shadow = Shadow {
-            offset: [0, 1],
-            blur: 3,
-            spread: 0,
-            color: Color32::from_black_alpha(12),
-        };
-        painter.add(shadow.as_shape(rect, corner));
+    if !lifted {
+        painter.add(surface_shadow(dark).as_shape(rect, corner));
     }
     painter.rect(
         rect,
         corner,
         fill,
-        Stroke::new(1.0, stroke_color),
+        Stroke::new(HAIRLINE, stroke_color),
         egui::StrokeKind::Inside,
     );
     if response.has_focus() {

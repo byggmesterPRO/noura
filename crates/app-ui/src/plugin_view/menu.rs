@@ -12,7 +12,7 @@ use super::Kit;
 use crate::{
     common::{Btn, Size, Variant},
     icons,
-    theme::{Palette, SUPPORTING_SIZE, radius},
+    theme::{HAIRLINE, Palette, SUPPORTING_SIZE, control_sm_radius, popover_frame},
 };
 
 /// What happened to an open menu this frame.
@@ -43,7 +43,7 @@ pub(super) fn show(
         .kind(PopupKind::Menu)
         .layout(Layout::top_down_justified(Align::Min))
         .style(crate::theme::menu_style)
-        .frame(crate::common::menu_frame(ui.ctx()))
+        .frame(popover_frame(ui.ctx()))
         .open_bool(&mut open)
         .accessible_name(label.clone());
     if let Some(at) = at {
@@ -271,10 +271,15 @@ fn quiet_link(ui: &mut Ui, label: &str) -> Response {
         ui.painter().galley(rect.min, galley, color);
         if hovered {
             ui.painter()
-                .hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, color));
+                .hline(rect.x_range(), rect.bottom(), Stroke::new(HAIRLINE, color));
         }
         if response.has_focus() {
-            crate::common::focus_ring(ui.painter(), rect.expand(2.0), radius(0.4), &palette);
+            crate::common::focus_ring(
+                ui.painter(),
+                rect.expand(2.0),
+                control_sm_radius(),
+                &palette,
+            );
         }
     }
     response
