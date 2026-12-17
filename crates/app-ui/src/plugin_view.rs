@@ -37,11 +37,11 @@ use app_core::{
 };
 use egui::{Frame, Id, RichText, Stroke, Ui, UiBuilder, accesskit::Role};
 
-use crate::theme::{SPACE_4, SPACE_8, SPACE_12, SPACE_16, margin};
+use crate::theme::{HAIRLINE, SPACE_4, SPACE_8, SPACE_12, SPACE_16, card_frame, margin};
 use crate::{
     common::{NodeBounds, muted},
     markdown,
-    theme::{Palette, radius},
+    theme::Palette,
 };
 
 /// Two panes side by side, as the legacy Tasks page's list and detail:
@@ -75,7 +75,7 @@ fn split(ui: &mut Ui, node: &ViewNode, first_width: u32, kit: &mut Kit) {
     let first = (first_width as f32).min(rect.width() / 2.0);
     let line = rect.left() + first;
     ui.painter()
-        .vline(line, rect.y_range(), Stroke::new(1.0, palette.border));
+        .vline(line, rect.y_range(), Stroke::new(HAIRLINE, palette.border));
     let panes = [
         egui::Rect::from_min_max(rect.min, egui::pos2(line, rect.bottom())),
         egui::Rect::from_min_max(egui::pos2(line + 1.0, rect.top()), rect.max),
@@ -400,9 +400,7 @@ fn problem(ui: &mut Ui, reason: &str) {
         .accessibility_role(Role::Alert)
         .accessibility_label(reason);
     ui.bounded_scope(builder, |ui| {
-        Frame::new()
-            .stroke(Stroke::new(1.0, palette.border))
-            .corner_radius(radius(1.0))
+        card_frame(ui.ctx())
             .inner_margin(margin(SPACE_12))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -422,11 +420,8 @@ fn boxed(ui: &mut Ui, role: Role, label: Option<&str>, add: impl FnOnce(&mut Ui)
     if let Some(label) = label {
         builder = builder.accessibility_label(label);
     }
-    let palette = Palette::of(ui.ctx());
     ui.bounded_scope(builder, |ui| {
-        Frame::new()
-            .stroke(Stroke::new(1.0, palette.border))
-            .corner_radius(radius(1.0))
+        card_frame(ui.ctx())
             .inner_margin(margin(SPACE_12))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());

@@ -19,14 +19,13 @@
 
 use app_core::{PluginEvent, ViewKind, ViewNode};
 use egui::{
-    Area, Color32, Frame, Key, LayerId, Order, Pos2, Rect, Shape, Stroke, Ui, UiBuilder, Vec2,
-    accesskit::Role, pos2, vec2,
+    Area, Key, LayerId, Order, Pos2, Rect, Shape, Stroke, Ui, UiBuilder, Vec2, accesskit::Role,
+    pos2, vec2,
 };
 
 use super::{Kit, children, edit};
 use crate::common::NodeBounds;
-use crate::theme::{Palette, Spacing, radius};
-use crate::theme::{SPACE_16, margin};
+use crate::theme::{HAIRLINE, Palette, SPACE_16, Spacing, margin, popover_frame};
 
 /// The popover's width.
 const WIDTH: f32 = 300.0;
@@ -159,7 +158,6 @@ pub(super) fn popover(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     };
     let ctx = ui.ctx().clone();
     let palette = Palette::of(&ctx);
-    let dark = ctx.theme() == egui::Theme::Dark;
     let id = kit.id(&node.id);
     let anchor_rect = kit
         .anchors
@@ -170,9 +168,6 @@ pub(super) fn popover(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         .memory(|memory| memory.area_rect(id))
         .map_or(vec2(WIDTH, 240.0), |rect| rect.size());
     let (corner, pointer) = place(anchor_rect, size, ui.clip_rect());
-    let border = palette
-        .foreground
-        .gamma_multiply(if dark { 0.16 } else { 0.1 });
 
     kit.popup_open = false;
     let depth = std::mem::replace(&mut kit.depth, 1);
@@ -186,19 +181,10 @@ pub(super) fn popover(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                 .accessibility_role(Role::Dialog)
                 .accessibility_label(label.as_str());
             ui.bounded_scope(builder, |ui| {
-                Frame::new()
-                    .fill(palette.popover)
-                    .stroke(Stroke::new(1.0, border))
-                    .corner_radius(radius(1.2))
+                popover_frame(&ctx)
                     .inner_margin(margin(SPACE_16))
-                    .shadow(egui::Shadow {
-                        offset: [0, 12],
-                        blur: 28,
-                        spread: 0,
-                        color: Color32::from_black_alpha(if dark { 90 } else { 40 }),
-                    })
                     .show(ui, |ui| {
-                        ui.set_width(WIDTH - 2.0 * 14.0 - 2.0);
+                        ui.set_width(WIDTH - 2.0 * SPACE_16);
                         ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_stack;
                         ui.vertical(|ui| children(ui, &node.children, kit));
                     });
@@ -216,7 +202,7 @@ pub(super) fn popover(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             palette.popover,
             Stroke::NONE,
         ));
-        let stroke = Stroke::new(1.0, border);
+        let stroke = Stroke::new(HAIRLINE, palette.border);
         painter.line_segment([start, tip], stroke);
         painter.line_segment([tip, end], stroke);
     }

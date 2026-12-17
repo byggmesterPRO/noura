@@ -7,9 +7,12 @@ use egui::{Rect, Sense, Ui, UiBuilder, WidgetInfo, accesskit::Role, pos2, vec2};
 
 use super::{Kit, children};
 use crate::{
-    common::NodeBounds,
+    common::{NodeBounds, mix},
     icons,
-    theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font, pill, radius},
+    theme::{
+        BODY_SIZE, HAIRLINE, Palette, SPACE_4, SUPPORTING_SIZE, Weight, control_radius,
+        control_sm_radius, font, pill,
+    },
 };
 
 /// A row narrower than this leaves out its chip, as in a side panel.
@@ -58,7 +61,7 @@ pub(super) fn section(
         kit.events.push(PluginEvent::Pressed(node.id.clone()));
     }
     if open != Some(false) && !node.children.is_empty() {
-        ui.add_space(-ui.spacing().item_spacing.y + 4.0);
+        ui.add_space(-ui.spacing().item_spacing.y + SPACE_4);
         let builder = UiBuilder::new()
             .accessibility_role(Role::Group)
             .accessibility_label(title);
@@ -148,7 +151,7 @@ pub(crate) fn header_with_icon(
         if ui.is_rect_visible(rect) {
             let painter = ui.painter();
             if response.has_focus() {
-                crate::common::focus_ring(painter, rect.expand(2.0), radius(0.8), &palette);
+                crate::common::focus_ring(painter, rect.expand(2.0), control_radius(), &palette);
             }
             let mut x = rect.left();
             let y = rect.center().y;
@@ -241,11 +244,17 @@ pub(super) fn link_row(ui: &mut Ui, node: &ViewNode, parts: &RowParts, kit: &mut
     }
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        if response.hovered() {
-            painter.rect_filled(rect, radius(1.0), palette.accent);
+        if response.is_pointer_button_down_on() {
+            painter.rect_filled(
+                rect,
+                control_sm_radius(),
+                mix(palette.accent, palette.foreground, 0.04),
+            );
+        } else if response.hovered() {
+            painter.rect_filled(rect, control_sm_radius(), palette.accent);
         }
         if response.has_focus() {
-            crate::common::focus_ring(painter, rect, radius(1.0), &palette);
+            crate::common::focus_ring(painter, rect, control_sm_radius(), &palette);
         }
         let mut left = rect.left() + 10.0;
         let mut right = rect.right() - 10.0;
@@ -280,7 +289,13 @@ pub(super) fn link_row(ui: &mut Ui, node: &ViewNode, parts: &RowParts, kit: &mut
                 pos2(right - galley.size().x - 20.0, first_line - 12.0),
                 pos2(right, first_line + 12.0),
             );
-            painter.rect_filled(chip_rect, pill(), palette.secondary);
+            painter.rect(
+                chip_rect,
+                pill(),
+                palette.muted,
+                egui::Stroke::new(HAIRLINE, palette.border),
+                egui::StrokeKind::Inside,
+            );
             painter.galley(
                 chip_rect.center() - galley.size() / 2.0,
                 galley,

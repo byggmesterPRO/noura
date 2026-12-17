@@ -26,12 +26,14 @@ use egui::{
 use jiff::{ToSpan, civil::Date};
 
 use super::Kit;
-use crate::theme::{SPACE_4, SPACE_6, margin_xy};
+use crate::theme::{
+    HAIRLINE, SPACE_4, SPACE_6, control_radius, control_sm_radius, margin_xy, pill, popover_frame,
+};
 use crate::{
-    common::{self, Btn, Size, Variant},
+    common::{self, Btn, Size, Variant, mix},
     dates::DateNames,
     icons,
-    theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, TITLE_SIZE, Weight, font, oklch, radius},
+    theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, TITLE_SIZE, Weight, font, oklch},
 };
 
 /// What editable text remembers between frames, in egui's memory under
@@ -122,14 +124,21 @@ pub(super) fn editable(
     }
     let rect = response.rect;
     let shape = match style {
-        EditableStyle::Add => Shape::rect_filled(rect, radius(0.8), palette.muted),
+        EditableStyle::Add if response.has_focus() => Shape::Rect(egui::epaint::RectShape::new(
+            rect,
+            control_radius(),
+            palette.muted,
+            Stroke::new(HAIRLINE, palette.brand),
+            StrokeKind::Inside,
+        )),
+        EditableStyle::Add => Shape::rect_filled(rect, control_radius(), palette.muted),
         _ if response.has_focus() => Shape::rect_stroke(
             rect,
-            radius(0.6),
-            Stroke::new(1.0, palette.ring),
+            control_sm_radius(),
+            Stroke::new(HAIRLINE, palette.ring),
             StrokeKind::Inside,
         ),
-        _ if response.hovered() => Shape::rect_filled(rect, radius(0.6), palette.accent),
+        _ if response.hovered() => Shape::rect_filled(rect, control_sm_radius(), palette.accent),
         _ => Shape::Noop,
     };
     ui.painter().set(fill, shape);
@@ -267,11 +276,17 @@ fn chip(ui: &mut Ui, mark: Option<&Mark>, text: &str, muted: bool, caret: bool) 
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        if response.hovered() || response.has_focus() {
-            painter.rect_filled(rect, radius(0.6), palette.accent);
+        if response.is_pointer_button_down_on() {
+            painter.rect_filled(
+                rect,
+                control_sm_radius(),
+                mix(palette.accent, palette.foreground, 0.04),
+            );
+        } else if response.hovered() || response.has_focus() {
+            painter.rect_filled(rect, control_sm_radius(), palette.accent);
         }
         if response.has_focus() && common::focus_visible(ui.ctx()) {
-            common::focus_ring(painter, rect, radius(0.6), &palette);
+            common::focus_ring(painter, rect, control_sm_radius(), &palette);
         }
         let color = if muted {
             palette.muted_foreground
@@ -451,7 +466,7 @@ pub(super) fn date_control(
         .id(id.with("popup"))
         .kind(PopupKind::Popup)
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
-        .frame(common::menu_frame(ui.ctx()))
+        .frame(popover_frame(ui.ctx()))
         .open_bool(&mut open)
         .show(|ui| {
             ui.set_width(7.0 * CELL.x);
@@ -558,7 +573,7 @@ pub(super) fn time_control(
         .id(id.with("menu"))
         .kind(PopupKind::Menu)
         .style(crate::theme::menu_style)
-        .frame(common::menu_frame(ui.ctx()))
+        .frame(popover_frame(ui.ctx()))
         .open_bool(&mut open)
         .accessible_name(label.to_owned())
         .width(120.0)
@@ -651,10 +666,16 @@ fn month_grid(
                     palette.muted_foreground
                 };
                 if Some(day) == chosen {
-                    painter.rect_filled(circle, radius(1.3), palette.primary);
+                    painter.rect_filled(circle, pill(), palette.primary);
                     color = palette.primary_foreground;
+                } else if response.is_pointer_button_down_on() {
+                    painter.rect_filled(
+                        circle,
+                        pill(),
+                        mix(palette.accent, palette.foreground, 0.04),
+                    );
                 } else if response.hovered() || response.has_focus() {
-                    painter.rect_filled(circle, radius(1.3), palette.accent);
+                    painter.rect_filled(circle, pill(), palette.accent);
                 }
                 let weight = if day == today {
                     Weight::Semibold
@@ -717,7 +738,7 @@ pub(super) fn picker(
         .id(id.with("menu"))
         .kind(PopupKind::Menu)
         .style(crate::theme::menu_style)
-        .frame(common::menu_frame(ui.ctx()))
+        .frame(popover_frame(ui.ctx()))
         .open_bool(&mut open)
         .accessible_name(label.to_owned())
         .width(180.0)
@@ -769,8 +790,17 @@ fn option_row(ui: &mut Ui, option: &PickerOption, on: bool, dark: bool) -> Respo
     response.widget_info(|| WidgetInfo::selected(Role::MenuItemRadio, true, on, &option.label));
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        if response.hovered() || response.has_focus() {
-            painter.rect_filled(rect, radius(0.6), palette.accent);
+        if response.is_pointer_button_down_on() {
+            painter.rect_filled(
+                rect,
+                control_sm_radius(),
+                mix(palette.accent, palette.foreground, 0.04),
+            );
+        } else if response.hovered() || response.has_focus() {
+            painter.rect_filled(rect, control_sm_radius(), palette.accent);
+        }
+        if response.has_focus() {
+            common::focus_ring(painter, rect, control_sm_radius(), &palette);
         }
         let mut x = rect.left() + 8.0;
         if let Some(color) = option.color {

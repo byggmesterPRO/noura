@@ -8,7 +8,7 @@ use app_core::{App, MoveMenu, PlaceUnavailable};
 
 use crate::{
     common::{Btn, Size, Variant, menu_item, menu_separator},
-    theme::SPACE_4,
+    theme::{SPACE_4, popover_frame},
 };
 
 /// The chip on the run `run`'s bar.
@@ -60,7 +60,7 @@ fn draw(ui: &mut egui::Ui, app: &mut App, menu: &MoveMenu, run: Option<&str>, co
     ui.ctx()
         .accesskit_node_builder(response.id, |node| node.set_expanded(open));
     let popup = egui::Popup::menu(&response)
-        .frame(crate::common::menu_frame(ui.ctx()))
+        .frame(popover_frame(ui.ctx()))
         .align(egui::RectAlign::BOTTOM_END)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .gap(SPACE_4);

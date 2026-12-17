@@ -4,9 +4,9 @@
 //! and the list around them.
 
 use app_core::{App, SearchHit, SearchState};
-use egui::{RichText, TextEdit, Ui, UiBuilder, accesskit::Role};
+use egui::{Frame, RichText, Stroke, TextEdit, Ui, UiBuilder, accesskit::Role};
 
-use crate::theme::SPACE_6;
+use crate::theme::{HAIRLINE, SPACE_6, SPACE_8, SPACE_12, control_sm_radius, margin_xy};
 use crate::{
     common::NodeBounds,
     palette::Row,
@@ -29,7 +29,11 @@ pub(crate) fn filters(ui: &mut Ui, app: &mut App) {
     let before = chosen_type.clone();
     ui.add_space(SPACE_6); // half-step: the search field to its filters
     ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new("Type").size(SUPPORTING_SIZE));
+        ui.label(
+            RichText::new("Type")
+                .size(SUPPORTING_SIZE)
+                .color(Theme::of(ui.ctx()).muted_foreground),
+        );
         ui.radio_value(&mut chosen_type, None, "Any type");
         for object_type in &types {
             ui.radio_value(
@@ -88,11 +92,19 @@ pub(crate) fn failure(ui: &mut Ui, app: &App, theme: &Theme) {
         .accessibility_role(Role::Alert)
         .accessibility_label(&error.message);
     ui.bounded_scope(builder, |ui| {
-        ui.label(
-            RichText::new(&error.message)
-                .size(SUPPORTING_SIZE)
-                .color(theme.destructive),
-        );
+        Frame::new()
+            .fill(theme.destructive.gamma_multiply(0.08))
+            .stroke(Stroke::new(HAIRLINE, theme.destructive.gamma_multiply(0.3)))
+            .corner_radius(control_sm_radius())
+            .inner_margin(margin_xy(SPACE_12, SPACE_8))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(
+                    RichText::new(&error.message)
+                        .size(SUPPORTING_SIZE)
+                        .color(theme.destructive),
+                );
+            });
     });
 }
 

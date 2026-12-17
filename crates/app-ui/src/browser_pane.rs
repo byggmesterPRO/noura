@@ -1,4 +1,4 @@
-//! The browser pane (ticket 14): a live screencast of the Orb's Chrome,
+//! The browser pane (ticket 14): a live screencast of the Orb's browser,
 //! its page's address above it, the Orb's cursor with its name, Take over
 //! and Done, Open larger, and the sign-in or payment wait. Noura draws it
 //! wherever a plugin places `host(browser-pane(run))`, and in its own tab
@@ -11,16 +11,15 @@ use app_core::{
     App, BrowserControl, BrowserPane, PaneButton, PaneInput, PaneKey, PaneMouse, PluginAvatar,
 };
 use egui::{
-    Color32, ColorImage, CornerRadius, Frame, Id, Label, Pos2, Rect, RichText, Sense, Stroke,
-    StrokeKind, TextureHandle, TextureOptions, Ui, UiBuilder, Vec2, WidgetInfo, accesskit::Role,
-    pos2, vec2,
+    Color32, ColorImage, Frame, Id, Label, Pos2, Rect, RichText, Sense, Stroke, StrokeKind,
+    TextureHandle, TextureOptions, Ui, UiBuilder, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 
 use crate::{
     common::{Btn, Size, Variant},
     theme::{
-        BODY_SIZE, Palette, SPACE_4, SPACE_8, SUPPORTING_SIZE, TITLE_SIZE, Weight, font, margin,
-        radius,
+        BODY_SIZE, HAIRLINE, Palette, SPACE_4, SPACE_8, SUPPORTING_SIZE, TITLE_SIZE, Weight,
+        card_radius, control_sm_radius, font, margin, pill, surface_shadow,
     },
 };
 
@@ -168,15 +167,18 @@ fn draw(ui: &mut Ui, app: &mut App, pane: &BrowserPane, large: bool) {
             .available_width()
             .min(if large { 960.0 } else { f32::INFINITY });
         ui.set_max_width(width);
+        let dark = ui.visuals().dark_mode;
         let stroke = if taking_over {
             Stroke::new(2.0, orb_color)
         } else {
-            Stroke::new(1.0, palette.border)
+            Stroke::new(HAIRLINE, palette.border)
         };
         Frame::new()
+            .fill(palette.surface)
             .stroke(stroke)
-            .corner_radius(radius(1.2))
+            .corner_radius(card_radius())
             .inner_margin(margin(SPACE_8))
+            .shadow(surface_shadow(dark))
             .show(ui, |ui| {
                 ui.set_width(width - 2.0 * SPACE_8);
                 // The page's address above the page.
@@ -225,7 +227,7 @@ fn draw(ui: &mut Ui, app: &mut App, pane: &BrowserPane, large: bool) {
                 let name = format!("{}'s browser, {}", pane.orb_name, address);
                 response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &name));
                 let painter = ui.painter_at(rect);
-                painter.rect_filled(rect, CornerRadius::same(6), palette.muted);
+                painter.rect_filled(rect, control_sm_radius(), palette.muted);
                 if let Some((texture, _)) = frame_texture(ui, pane) {
                     let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
                     painter.image(texture.id(), rect, uv, Color32::WHITE);
@@ -258,12 +260,12 @@ fn draw(ui: &mut Ui, app: &mut App, pane: &BrowserPane, large: bool) {
                 // The sign-in or payment wait lies over the page.
                 if let (Some(title), Some(action)) = (pane.wait_title(), pane.wait_action()) {
                     let dim = Color32::from_rgba_unmultiplied(
-                        (palette.background.r() as u16 * 7 / 10) as u8,
-                        (palette.background.g() as u16 * 7 / 10) as u8,
-                        (palette.background.b() as u16 * 7 / 10) as u8,
+                        palette.surface.r(),
+                        palette.surface.g(),
+                        palette.surface.b(),
                         235,
                     );
-                    painter.rect_filled(rect, CornerRadius::same(6), dim);
+                    painter.rect_filled(rect, control_sm_radius(), dim);
                     let center = rect.center();
                     let mut child = ui.new_child(
                         UiBuilder::new()
@@ -340,18 +342,12 @@ fn paint_cursor(
         Color32::WHITE,
     );
     let pad = vec2(6.0, 2.0);
-    let pill = Rect::from_min_size(text_pos, galley.size() + pad * 2.0);
-    painter.rect(
-        pill,
-        CornerRadius::same(7),
-        color,
-        Stroke::NONE,
-        StrokeKind::Inside,
-    );
+    let badge_rect = Rect::from_min_size(text_pos, galley.size() + pad * 2.0);
+    painter.rect(badge_rect, pill(), color, Stroke::NONE, StrokeKind::Inside);
     painter.galley(text_pos + pad, galley, Color32::WHITE);
     // The cursor's name is in the accessibility tree, so a screen reader
     // and the tests know whose cursor it is.
-    let mut child = ui.new_child(UiBuilder::new().max_rect(pill).layout(
+    let mut child = ui.new_child(UiBuilder::new().max_rect(badge_rect).layout(
         egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
     ));
     child.add(Label::new(

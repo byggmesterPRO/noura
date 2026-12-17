@@ -1,9 +1,8 @@
-//! Conversations, after the chat layout of shadcn's AI Elements: a column
-//! of messages in the middle of the page that scrolls on its own and keeps
-//! to its end, your messages in a bubble at the end of the line and the
-//! others as Markdown at the start, quiet rows for the steps taken along
-//! the way that open to show what they did, and a box to write the next
-//! message in, pinned under the column.
+//! Conversations: a column of messages in the middle of the page that
+//! scrolls on its own and keeps to its end, your messages in a bubble at
+//! the end of the line and the others as Markdown at the start, quiet
+//! rows for the steps taken along the way that open to show what they
+//! did, and a box to write the next message in, pinned under the column.
 //!
 //! The composer's text stays until the plugin draws the box with another
 //! value or you send it, as a form's input does. Enter sends and
@@ -13,17 +12,19 @@ use app_core::{
     ActivityState, Field, InputValue, MessageAuthor, PluginEvent, Submission, ViewKind, ViewNode,
 };
 use egui::{
-    Align, Color32, Frame, Key, KeyboardShortcut, Label, Layout, Margin, Modifiers, Rect, RichText,
-    ScrollArea, Sense, Shadow, Stroke, TextEdit, Ui, UiBuilder, WidgetInfo, accesskit::Role, pos2,
-    vec2,
+    Align, Color32, Frame, Key, KeyboardShortcut, Label, Layout, Modifiers, Rect, RichText,
+    ScrollArea, Sense, Stroke, TextEdit, Ui, UiBuilder, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 
 use super::{Kit, form};
-use crate::theme::{SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24, margin, margin_xy};
+use crate::theme::{
+    HAIRLINE, SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24, card_radius, control_sm_radius,
+    margin, margin_xy, modal_radius, popover_frame, surface_shadow,
+};
 use crate::{
-    common::{Btn, NodeBounds, Size, Variant},
+    common::{Btn, NodeBounds, Size, Variant, mix},
     icons, markdown,
-    theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font, pill, radius},
+    theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font, pill},
 };
 
 /// The widest a conversation's column runs, as in the chat apps it
@@ -147,7 +148,7 @@ pub(super) fn conversation(ui: &mut Ui, node: &ViewNode, label: &str, kit: &mut 
                     held.composer = drawn;
                     ui.ctx().request_repaint();
                 }
-                top - 8.0
+                top - SPACE_8
             }
             None => rect.bottom(),
         };
@@ -383,8 +384,8 @@ pub(super) fn message(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     });
 }
 
-/// Your message in its bubble: the secondary fill, as wide as its text
-/// up to most of the column.
+/// Your message in its bubble: a rounded message card as wide as its
+/// text up to most of the column.
 fn bubble(ui: &mut Ui, text: &str, palette: &Palette) {
     let room = (ui.available_width() * BUBBLE_SHARE - 32.0).max(48.0);
     let body = font(ui.ctx(), BODY_SIZE, Weight::Regular);
@@ -394,8 +395,13 @@ fn bubble(ui: &mut Ui, text: &str, palette: &Palette) {
     let text_size = vec2(wrapped.size().x.ceil().min(room), wrapped.size().y.ceil());
     let padding = vec2(16.0, 10.0);
     let (rect, _) = ui.allocate_exact_size(text_size + padding * 2.0, Sense::hover());
-    // A one-line message is a pill; a longer one keeps the same corners.
-    ui.painter().rect_filled(rect, pill(), palette.secondary);
+    ui.painter().rect(
+        rect,
+        card_radius(),
+        palette.muted,
+        Stroke::new(HAIRLINE, palette.border),
+        egui::StrokeKind::Inside,
+    );
     let inner = Rect::from_min_size(rect.min + padding, text_size);
     ui.bounded_scope(
         UiBuilder::new()
@@ -480,11 +486,19 @@ pub(super) fn activity(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     });
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        if opens && response.hovered() {
-            painter.rect_filled(rect, radius(0.8), palette.accent);
+        if opens {
+            if response.is_pointer_button_down_on() {
+                painter.rect_filled(
+                    rect,
+                    control_sm_radius(),
+                    mix(palette.accent, palette.foreground, 0.04),
+                );
+            } else if response.hovered() {
+                painter.rect_filled(rect, control_sm_radius(), palette.accent);
+            }
         }
         if response.has_focus() {
-            crate::common::focus_ring(painter, rect, radius(0.8), &palette);
+            crate::common::focus_ring(painter, rect, control_sm_radius(), &palette);
         }
         let mut x = rect.left() + 8.0;
         let square = Rect::from_center_size(pos2(x + 7.0, rect.center().y), vec2(14.0, 14.0));
@@ -504,7 +518,13 @@ pub(super) fn activity(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                 pos2(x, rect.center().y - 10.0),
                 vec2(badge.size().x + 16.0, 20.0),
             );
-            painter.rect_filled(pill_rect, pill(), palette.secondary);
+            painter.rect(
+                pill_rect,
+                pill(),
+                palette.muted,
+                Stroke::new(HAIRLINE, palette.border),
+                egui::StrokeKind::Inside,
+            );
             painter.galley(pill_rect.center() - badge.size() / 2.0, badge, color);
             x = pill_rect.right() + 8.0;
         }
@@ -525,10 +545,13 @@ pub(super) fn activity(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         ui.data_mut(|data| data.insert_temp(id, open));
     }
     if open {
+        let dark = ui.visuals().dark_mode;
         Frame::new()
-            .stroke(Stroke::new(1.0, palette.border))
-            .corner_radius(radius(1.0))
+            .fill(palette.surface)
+            .stroke(Stroke::new(HAIRLINE, palette.border))
+            .corner_radius(card_radius())
             .inner_margin(margin(SPACE_12))
+            .shadow(surface_shadow(dark))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_stack;
@@ -572,12 +595,11 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
     let entered =
         focused && ui.input(|input| input.key_pressed(Key::Enter) && input.modifiers.is_none());
     let dark = ui.visuals().dark_mode;
-    let fill = if dark {
-        crate::common::mix(palette.background, palette.input, 0.3)
+    let stroke = if focused {
+        palette.brand
     } else {
-        palette.background
+        palette.border
     };
-    let stroke = if focused { palette.ring } else { palette.input };
     let mut send = false;
     let mut stop = false;
     let builder = UiBuilder::new()
@@ -585,21 +607,11 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
         .accessibility_label(parts.label);
     ui.bounded_scope(builder, |ui| {
         Frame::new()
-            .fill(fill)
-            .stroke(Stroke::new(1.0, stroke))
-            .corner_radius(radius(2.4))
-            .inner_margin(Margin {
-                left: 8,
-                right: 8,
-                top: 6,
-                bottom: 8,
-            })
-            .shadow(Shadow {
-                offset: [0, 2],
-                blur: 8,
-                spread: 0,
-                color: Color32::from_black_alpha(if dark { 40 } else { 12 }),
-            })
+            .fill(palette.surface)
+            .stroke(Stroke::new(HAIRLINE, stroke))
+            .corner_radius(modal_radius())
+            .inner_margin(margin(SPACE_8))
+            .shadow(surface_shadow(dark))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ScrollArea::vertical()
@@ -711,7 +723,7 @@ fn folded(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     });
     let mut events = Vec::new();
     egui::Popup::menu(&trigger)
-        .frame(crate::common::menu_frame(ui.ctx()))
+        .frame(popover_frame(ui.ctx()))
         .align(egui::RectAlign::TOP_START)
         .gap(SPACE_4)
         .show(|ui| {
