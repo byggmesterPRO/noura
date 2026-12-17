@@ -9,7 +9,8 @@ use egui::{
 };
 
 use crate::theme::{
-    HAIRLINE, SPACE_0, SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_48, margin,
+    HAIRLINE, SPACE_0, SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_48,
+    card_radius, control_radius, control_sm_radius, margin, margin_xy, surface_shadow,
 };
 use crate::{
     NouraUi,
@@ -117,21 +118,17 @@ pub(crate) const TOAST_INSET: f32 = SPACE_24;
 /// The width a corner toast's frame takes.
 pub(crate) const TOAST_WIDTH: f32 = 356.0;
 
-/// The frame of a corner toast: the legacy toast's rounded popover, with
-/// the same soft shadow and radius as the notice and update offer.
+/// The frame of a corner toast: an elevated popover card with a hairline
+/// border and soft surface shadow.
 pub(crate) fn toast_frame(ctx: &egui::Context) -> Frame {
     let palette = Palette::of(ctx);
+    let dark = ctx.theme() == egui::Theme::Dark;
     Frame::new()
         .fill(palette.popover)
-        .stroke(Stroke::new(1.0, palette.border))
-        .corner_radius(radius(0.8))
+        .stroke(Stroke::new(HAIRLINE, palette.border))
+        .corner_radius(card_radius())
         .inner_margin(margin(SPACE_16))
-        .shadow(egui::Shadow {
-            offset: [0, 4],
-            blur: 12,
-            spread: 0,
-            color: Color32::from_black_alpha(26),
-        })
+        .shadow(surface_shadow(dark))
 }
 
 fn notice_height_id() -> Id {
@@ -232,22 +229,22 @@ pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
     });
 }
 
-/// What a [`Btn`] looks like: the legacy app's button variants.
+/// Visual style variants for [`Btn`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Variant {
-    /// Dark on light, light on dark: the main action.
+    /// Ink primary button: dark on light, light on dark.
     Default,
-    /// A hairline border, filled on hover.
+    /// Elevated control surface with a hairline border.
     Outline,
-    /// A light fill.
+    /// Elevated control surface with a hairline border.
     Secondary,
-    /// No fill until hovered.
+    /// Transparent at rest, accent fill on hover.
     Ghost,
-    /// A tinted fill in the destructive color.
+    /// Tinted fill in the destructive color.
     Destructive,
 }
 
-/// How big a [`Btn`] is: the legacy app's button sizes.
+/// Size tokens for [`Btn`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Size {
     /// 28 px high.
@@ -282,8 +279,8 @@ impl Size {
     }
 }
 
-/// A legacy button: a pill with an optional leading icon, or an icon
-/// alone with its text as its accessible name.
+/// A Noura button with an optional leading icon, or an icon-only button
+/// with its text as its accessible name.
 pub(crate) struct Btn<'a> {
     text: &'a str,
     icon: Option<Icon>,
@@ -439,73 +436,82 @@ impl<'a> Btn<'a> {
         if !ui.is_rect_visible(rect) {
             return response;
         }
-        let hovered = enabled && (response.hovered() || response.is_pointer_button_down_on());
+        let pressed = enabled && response.is_pointer_button_down_on();
+        let hovered = enabled && response.hovered();
+        let corner = if self.icon_only || self.size == Size::Default {
+            control_radius()
+        } else {
+            control_sm_radius()
+        };
         let (mut fill, mut text, stroke) = match self.variant {
             Variant::Default => (
-                if hovered {
-                    palette.primary.gamma_multiply(0.8)
+                if pressed {
+                    palette.primary.gamma_multiply(0.74)
+                } else if hovered {
+                    palette.primary.gamma_multiply(0.86)
                 } else {
                     palette.primary
                 },
                 palette.primary_foreground,
                 None,
             ),
-            Variant::Outline => (
-                match (hovered, dark) {
-                    (true, true) => palette.input.gamma_multiply(0.3),
-                    (true, false) => palette.muted,
-                    (false, true) => Color32::TRANSPARENT,
-                    (false, false) => palette.background,
+            Variant::Outline | Variant::Secondary => (
+                if pressed {
+                    mix(palette.control_hover, palette.foreground, 0.04)
+                } else if hovered {
+                    palette.control_hover
+                } else {
+                    palette.control
                 },
                 palette.foreground,
                 Some(palette.border),
             ),
-            Variant::Secondary => (
-                if hovered {
-                    mix(palette.secondary, palette.foreground, 0.05)
-                } else {
-                    palette.secondary
-                },
-                palette.foreground,
-                None,
-            ),
             Variant::Ghost => (
-                match (hovered, dark) {
-                    (true, true) => palette.muted.gamma_multiply(0.5),
-                    (true, false) => palette.muted,
-                    (false, _) => Color32::TRANSPARENT,
+                if pressed {
+                    mix(palette.accent, palette.foreground, 0.05)
+                } else if hovered {
+                    palette.accent
+                } else {
+                    Color32::TRANSPARENT
                 },
                 palette.foreground,
                 None,
             ),
             Variant::Destructive => (
-                palette.destructive.gamma_multiply(match (hovered, dark) {
-                    (false, false) => 0.1,
-                    (true, false) | (false, true) => 0.2,
-                    (true, true) => 0.3,
-                }),
+                palette
+                    .destructive
+                    .gamma_multiply(match (pressed, hovered, dark) {
+                        (true, _, false) => 0.25,
+                        (true, _, true) => 0.36,
+                        (false, false, false) => 0.1,
+                        (false, true, false) | (false, false, true) => 0.2,
+                        (false, true, true) => 0.3,
+                    }),
                 palette.destructive,
                 None,
             ),
         };
-        if let Some(color) = self.fill
-            && !hovered
-        {
-            fill = color;
+        if let Some(color) = self.fill {
+            if pressed {
+                fill = mix(color, palette.foreground, 0.06);
+            } else if !hovered {
+                fill = color;
+            }
         }
-        let mut stroke = stroke.map(|color| Stroke::new(1.0, color));
+        let mut stroke = stroke.map(|color| Stroke::new(HAIRLINE, color));
         if !enabled {
             fill = fill.gamma_multiply(0.5);
             text = text.gamma_multiply(0.5);
-            stroke = stroke.map(|stroke| Stroke::new(1.0, stroke.color.gamma_multiply(0.5)));
+            stroke = stroke.map(|stroke| Stroke::new(HAIRLINE, stroke.color.gamma_multiply(0.5)));
         }
         let painter = ui.painter();
+        let paint_rect = if pressed { rect.shrink(0.5) } else { rect };
         if response.has_focus() {
-            focus_ring(painter, rect, pill(), &palette);
+            focus_ring(painter, paint_rect, corner, &palette);
         }
         painter.rect(
-            rect,
-            pill(),
+            paint_rect,
+            corner,
             fill,
             stroke.unwrap_or(Stroke::NONE),
             egui::StrokeKind::Inside,
@@ -560,7 +566,7 @@ pub(crate) fn track_focus_visible(ctx: &egui::Context) {
     }
 }
 
-/// The legacy focus ring: a `--ring` border with a soft 3 px halo. It
+/// The focus ring: a hairline ring border with a soft 3 px brand halo. It
 /// draws only while focus shows (see [`focus_visible`]).
 pub(crate) fn focus_ring(
     painter: &egui::Painter,
@@ -580,7 +586,7 @@ pub(crate) fn focus_ring(
     painter.rect_stroke(
         rect,
         corner,
-        Stroke::new(1.0, palette.ring),
+        Stroke::new(HAIRLINE, palette.ring),
         egui::StrokeKind::Inside,
     );
 }
@@ -593,8 +599,8 @@ pub(crate) fn mix(a: Color32, b: Color32, amount: f32) -> Color32 {
     Color32::from_rgba_premultiplied(blend(ar, br), blend(ag, bg), blend(ab, bb), aa)
 }
 
-/// The legacy switch: a 32 by 20 track with a sliding thumb. It reads as
-/// a switch named `label`. Returns whether you flipped it.
+/// A 32 by 20 toggle switch with a sliding white thumb. It reads as a
+/// switch named `label` and returns whether it changed.
 pub(crate) fn switch(ui: &mut Ui, on: &mut bool, label: &str, enabled: bool) -> Response {
     let palette = Palette::of(ui.ctx());
     let dark = ui.visuals().dark_mode;
@@ -614,16 +620,8 @@ pub(crate) fn switch(ui: &mut Ui, on: &mut bool, label: &str, enabled: bool) -> 
     if ui.is_rect_visible(rect) {
         let how_on = ui.ctx().animate_bool_responsive(response.id, checked);
         let painter = ui.painter();
-        let track = if checked {
-            palette.primary
-        } else {
-            palette.input.gamma_multiply(0.9)
-        };
-        let thumb = match (dark, checked) {
-            (true, true) => palette.primary_foreground,
-            (true, false) => palette.foreground,
-            (false, _) => palette.background,
-        };
+        let off_track = if dark { palette.control } else { palette.muted };
+        let track = mix(off_track, palette.brand, how_on);
         let fade = |color: Color32| {
             if enabled {
                 color
@@ -631,13 +629,26 @@ pub(crate) fn switch(ui: &mut Ui, on: &mut bool, label: &str, enabled: bool) -> 
                 color.gamma_multiply(0.5)
             }
         };
+        let track_stroke = Stroke::new(HAIRLINE, fade(palette.border.gamma_multiply(1.0 - how_on)));
         if response.has_focus() {
             focus_ring(painter, rect, pill(), &palette);
         }
-        painter.rect_filled(rect, pill(), fade(track));
+        painter.rect(
+            rect,
+            pill(),
+            fade(track),
+            track_stroke,
+            egui::StrokeKind::Inside,
+        );
         let inner = rect.shrink(2.0);
         let x = egui::lerp(inner.left() + 8.0..=inner.right() - 8.0, how_on);
-        painter.circle_filled(egui::pos2(x, inner.center().y), 8.0, fade(thumb));
+        let center = egui::pos2(x, inner.center().y);
+        painter.circle_filled(
+            center + vec2(0.0, 1.0),
+            8.0,
+            fade(Color32::from_black_alpha(if dark { 64 } else { 28 })),
+        );
+        painter.circle_filled(center, 8.0, fade(Color32::WHITE));
     }
     response
 }
@@ -976,6 +987,37 @@ pub(crate) fn settings_card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
             ui.spacing_mut().item_spacing.y = SPACE_12;
             add(ui);
         });
+}
+
+/// An elevated surface card with zero inner margin so row lists with
+/// hairline dividers sit flush inside.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "used by Phase 2 screen updates")
+)]
+pub(crate) fn section_card(ctx: &egui::Context) -> Frame {
+    let palette = Palette::of(ctx);
+    let dark = ctx.theme() == egui::Theme::Dark;
+    Frame::new()
+        .fill(palette.surface)
+        .stroke(Stroke::new(HAIRLINE, palette.border))
+        .corner_radius(card_radius())
+        .inner_margin(margin(SPACE_0))
+        .shadow(surface_shadow(dark))
+}
+
+/// A subtle inline callout frame with soft brand tint and a hairline border.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "used by Phase 2 screen updates")
+)]
+pub(crate) fn callout_frame(ctx: &egui::Context) -> Frame {
+    let palette = Palette::of(ctx);
+    Frame::new()
+        .fill(palette.brand_soft)
+        .stroke(Stroke::new(HAIRLINE, palette.border))
+        .corner_radius(control_sm_radius())
+        .inner_margin(margin_xy(SPACE_12, SPACE_8))
 }
 
 /// A titled group of controls in a Settings section: its 14 px medium label
@@ -1469,5 +1511,43 @@ impl BoundedModal {
             is_top_modal: shown.is_top_modal,
             any_popup_open: shown.any_popup_open,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shared_surface_frames_use_design_tokens() {
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+
+        ctx.set_theme(egui::Theme::Light);
+        let light = Palette::light();
+        let section = section_card(&ctx);
+        assert_eq!(section.fill, light.surface);
+        assert_eq!(section.corner_radius, card_radius());
+        assert_eq!(section.stroke, Stroke::new(HAIRLINE, light.border));
+        assert_eq!(section.inner_margin, margin(SPACE_0));
+        assert_eq!(section.shadow, surface_shadow(false));
+
+        let callout = callout_frame(&ctx);
+        assert_eq!(callout.fill, light.brand_soft);
+        assert_eq!(callout.corner_radius, control_sm_radius());
+        assert_eq!(callout.stroke, Stroke::new(HAIRLINE, light.border));
+        assert_eq!(callout.inner_margin, margin_xy(SPACE_12, SPACE_8));
+
+        let toast = toast_frame(&ctx);
+        assert_eq!(toast.fill, light.popover);
+        assert_eq!(toast.corner_radius, card_radius());
+        assert_eq!(toast.stroke, Stroke::new(HAIRLINE, light.border));
+        assert_eq!(toast.shadow, surface_shadow(false));
+
+        ctx.set_theme(egui::Theme::Dark);
+        let dark = Palette::dark();
+        assert_eq!(section_card(&ctx).fill, dark.surface);
+        assert_eq!(section_card(&ctx).shadow, surface_shadow(true));
+        assert_eq!(callout_frame(&ctx).fill, dark.brand_soft);
     }
 }

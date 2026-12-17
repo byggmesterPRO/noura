@@ -1,21 +1,23 @@
-//! The egui theme: the light and dark colors, built from the legacy app's
-//! CSS design tokens, which are OKLCH colors this module converts to sRGB;
-//! the corner radii and type scale; the spacing scale and its roles; and
-//! the sizes of the interface's parts. `docs/design/spacing.md` explains
-//! the spacing scale.
+//! The egui theme for Noura's design system: light and dark color tokens,
+//! corner radii, surface shadows and frames, the type scale, the spacing
+//! scale and its roles, and the sizes of the interface's parts.
+//! `docs/design/spacing.md` explains the spacing scale.
 
 use egui::{
-    Color32, CornerRadius, FontFamily, FontId, Margin, Rgba, Shadow, Stroke, Style, TextStyle,
-    Theme, ThemePreference, Visuals,
+    Color32, CornerRadius, FontFamily, FontId, Frame, Margin, Rgba, Shadow, Stroke, Style,
+    TextStyle, Theme, ThemePreference, Visuals,
     theme::{DefaultStyle, StyleProvider},
     vec2,
     widget_style::{StyleArgs, TextEditStyle, WidgetState},
 };
 
-/// The design tokens of one appearance.
+/// The design tokens of one appearance in Noura's design system.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Palette {
     pub background: Color32,
+    pub surface: Color32,
+    pub control: Color32,
+    pub control_hover: Color32,
     pub foreground: Color32,
     pub popover: Color32,
     pub primary: Color32,
@@ -24,6 +26,8 @@ pub struct Palette {
     pub muted: Color32,
     pub muted_foreground: Color32,
     pub accent: Color32,
+    pub brand: Color32,
+    pub brand_soft: Color32,
     pub destructive: Color32,
     pub border: Color32,
     pub input: Color32,
@@ -46,25 +50,40 @@ pub struct Palette {
 const SEARCH_MATCH: Color32 = Color32::from_rgba_unmultiplied_const(0x10, 0x10, 0x10, 46);
 const CURRENT_SEARCH_MATCH: Color32 = Color32::from_rgba_unmultiplied_const(0xE6, 0xAC, 0x00, 128);
 
+const fn hex_rgb(hex: u32) -> Color32 {
+    let [_, red, green, blue] = hex.to_be_bytes();
+    Color32::from_rgb(red, green, blue)
+}
+
+fn hex_rgba(hex: u32, alpha: f32) -> Color32 {
+    let [_, red, green, blue] = hex.to_be_bytes();
+    Color32::from_rgba_unmultiplied(red, green, blue, (alpha * 255.0).round() as u8)
+}
+
 impl Palette {
     pub fn light() -> Self {
         Self {
-            background: oklch(1.0, 0.0, 0.0),
-            foreground: oklch(0.145, 0.0, 0.0),
-            popover: oklch(1.0, 0.0, 0.0),
-            primary: oklch(0.205, 0.0, 0.0),
-            primary_foreground: oklch(0.985, 0.0, 0.0),
-            secondary: oklch(0.97, 0.0, 0.0),
-            muted: oklch(0.97, 0.0, 0.0),
-            muted_foreground: oklch(0.556, 0.0, 0.0),
-            accent: oklch(0.97, 0.0, 0.0),
-            destructive: oklch(0.577, 0.245, 27.325),
-            border: oklch(0.922, 0.0, 0.0),
-            input: oklch(0.922, 0.0, 0.0),
-            ring: oklch(0.708, 0.0, 0.0),
-            sidebar: oklch(0.985, 0.0, 0.0),
-            sidebar_accent: oklch(0.97, 0.0, 0.0),
-            sidebar_border: oklch(0.922, 0.0, 0.0),
+            background: hex_rgb(0xffffff),
+            surface: hex_rgb(0xffffff),
+            control: hex_rgb(0xffffff),
+            control_hover: hex_rgb(0xf4f4f8),
+            foreground: hex_rgb(0x211d1d),
+            popover: hex_rgb(0xffffff),
+            primary: hex_rgb(0x16161a),
+            primary_foreground: hex_rgb(0xffffff),
+            secondary: hex_rgb(0xffffff),
+            muted: hex_rgb(0xf4f4f7),
+            muted_foreground: hex_rgb(0x636161),
+            accent: hex_rgb(0xf0f0f5),
+            brand: hex_rgb(0x6663d8),
+            brand_soft: hex_rgba(0x6663d8, 0.10),
+            destructive: hex_rgb(0xd92d20),
+            border: hex_rgba(0x211d1d, 0.08),
+            input: hex_rgba(0x211d1d, 0.10),
+            ring: hex_rgb(0x6663d8),
+            sidebar: hex_rgb(0xf8f8fa),
+            sidebar_accent: hex_rgb(0xececf2),
+            sidebar_border: hex_rgba(0x211d1d, 0.07),
             search_match: SEARCH_MATCH,
             current_search_match: CURRENT_SEARCH_MATCH,
         }
@@ -72,22 +91,27 @@ impl Palette {
 
     pub fn dark() -> Self {
         Self {
-            background: oklch(0.145, 0.0, 0.0),
-            foreground: oklch(0.985, 0.0, 0.0),
-            popover: oklch(0.205, 0.0, 0.0),
-            primary: oklch(0.922, 0.0, 0.0),
-            primary_foreground: oklch(0.205, 0.0, 0.0),
-            secondary: oklch(0.269, 0.0, 0.0),
-            muted: oklch(0.269, 0.0, 0.0),
-            muted_foreground: oklch(0.708, 0.0, 0.0),
-            accent: oklch(0.269, 0.0, 0.0),
-            destructive: oklch(0.704, 0.191, 22.216),
-            border: oklch_alpha(1.0, 0.0, 0.0, 0.10),
-            input: oklch_alpha(1.0, 0.0, 0.0, 0.15),
-            ring: oklch(0.556, 0.0, 0.0),
-            sidebar: oklch(0.205, 0.0, 0.0),
-            sidebar_accent: oklch(0.269, 0.0, 0.0),
-            sidebar_border: oklch_alpha(1.0, 0.0, 0.0, 0.10),
+            background: hex_rgb(0x0b0b0d),
+            surface: hex_rgb(0x121215),
+            control: hex_rgb(0x1c1c21),
+            control_hover: hex_rgb(0x24242b),
+            foreground: hex_rgb(0xf6f7f4),
+            popover: hex_rgb(0x121215),
+            primary: hex_rgb(0xf6f7f4),
+            primary_foreground: hex_rgb(0x0b0b0d),
+            secondary: hex_rgb(0x1c1c21),
+            muted: hex_rgb(0x18181d),
+            muted_foreground: hex_rgb(0xa8a5b5),
+            accent: hex_rgb(0x1d1d23),
+            brand: hex_rgb(0x9391fe),
+            brand_soft: hex_rgba(0x9391fe, 0.14),
+            destructive: hex_rgb(0xff6b6b),
+            border: hex_rgba(0xffffff, 0.08),
+            input: hex_rgba(0xffffff, 0.10),
+            ring: hex_rgb(0x9391fe),
+            sidebar: hex_rgb(0x101013),
+            sidebar_accent: hex_rgb(0x1c1c22),
+            sidebar_border: hex_rgba(0xffffff, 0.07),
             search_match: SEARCH_MATCH,
             current_search_match: CURRENT_SEARCH_MATCH,
         }
@@ -102,8 +126,8 @@ impl Palette {
     }
 }
 
-/// A plugin's palette color in the appearance `ctx` draws with: the
-/// system colors of Apple's platforms, a shade lighter in the dark.
+/// A plugin's palette color in the appearance `ctx` draws with: Noura's
+/// semantic accent colors, tuned lighter in the dark appearance.
 pub fn plugin_color(ctx: &egui::Context, color: app_core::PluginColor) -> Color32 {
     use app_core::PluginColor as C;
     let dark = ctx.theme() == Theme::Dark;
@@ -122,18 +146,108 @@ pub fn plugin_color(ctx: &egui::Context, color: app_core::PluginColor) -> Color3
     Color32::from_rgb(red, green, blue)
 }
 
-/// `--radius` is 0.625rem: 10 px.
+/// Base radius unit: 10 px.
 const RADIUS: f32 = 10.0;
 
-/// The legacy app's radius scale, `calc(var(--radius) * n)`.
+/// Noura design system's radius scale, `RADIUS * scale`.
 pub fn radius(scale: f32) -> CornerRadius {
     CornerRadius::same((RADIUS * scale).round() as u8)
 }
 
-/// The radius of the legacy app's buttons and fields, `rounded-2xl`: a
-/// pill at every height they come in.
+/// Corner radius for modals and dialogs (12 px).
+pub fn modal_radius() -> CornerRadius {
+    CornerRadius::same(12)
+}
+
+/// Corner radius for menus and popovers (12 px).
+pub fn menu_radius() -> CornerRadius {
+    CornerRadius::same(12)
+}
+
+/// Corner radius for cards and elevated surfaces (10 px).
+pub fn card_radius() -> CornerRadius {
+    CornerRadius::same(10)
+}
+
+/// Corner radius for default controls, inputs, and buttons (8 px).
+pub fn control_radius() -> CornerRadius {
+    CornerRadius::same(8)
+}
+
+/// Corner radius for small controls, badges, and callouts (6 px).
+pub fn control_sm_radius() -> CornerRadius {
+    CornerRadius::same(6)
+}
+
+/// Pill corner radius (18 px) for badges, toggle tracks, and avatars.
 pub fn pill() -> CornerRadius {
     radius(1.8)
+}
+
+const WINDOW_SHADOW: Shadow = Shadow {
+    offset: [0, 20],
+    blur: 25,
+    spread: 0,
+    color: Color32::from_black_alpha(26),
+};
+
+const POPUP_SHADOW: Shadow = Shadow {
+    offset: [0, 10],
+    blur: 15,
+    spread: 0,
+    color: Color32::from_black_alpha(26),
+};
+
+/// Subtle drop shadow for elevated surfaces in Noura's design system.
+pub fn surface_shadow(dark: bool) -> Shadow {
+    if dark {
+        Shadow {
+            offset: [0, 2],
+            blur: 6,
+            spread: 0,
+            color: Color32::from_black_alpha(38),
+        }
+    } else {
+        Shadow {
+            offset: [0, 2],
+            blur: 4,
+            spread: 0,
+            color: Color32::from_black_alpha(8),
+        }
+    }
+}
+
+/// Elevated surface card frame with hairline border, 16 px padding, and soft shadow.
+pub fn card_frame(ctx: &egui::Context) -> Frame {
+    let palette = Palette::of(ctx);
+    let dark = ctx.theme() == Theme::Dark;
+    Frame::new()
+        .fill(palette.surface)
+        .stroke(Stroke::new(HAIRLINE, palette.border))
+        .corner_radius(card_radius())
+        .inner_margin(margin(SPACE_16))
+        .shadow(surface_shadow(dark))
+}
+
+/// Modal container frame with popover surface, hairline border, and window shadow.
+pub fn modal_frame(ctx: &egui::Context) -> Frame {
+    let palette = Palette::of(ctx);
+    Frame::new()
+        .fill(palette.popover)
+        .stroke(Stroke::new(HAIRLINE, palette.border))
+        .corner_radius(modal_radius())
+        .shadow(WINDOW_SHADOW)
+}
+
+/// Popover and menu frame with 4 px padding, hairline border, and popup shadow.
+pub fn popover_frame(ctx: &egui::Context) -> Frame {
+    let palette = Palette::of(ctx);
+    Frame::new()
+        .fill(palette.popover)
+        .stroke(Stroke::new(HAIRLINE, palette.border))
+        .corner_radius(menu_radius())
+        .inner_margin(margin(SPACE_4))
+        .shadow(POPUP_SHADOW)
 }
 
 /// The UI type scale: supporting (12 px), body (14 px) and title (16 px).
@@ -290,9 +404,7 @@ pub const MENU_ROW: f32 = 28.0;
 
 /// Tracking for interface text `size` points high, in points. Body sizes
 /// keep the font's own spacing; titles from 18 points tighten as they
-/// grow, since letters drawn large read too far apart. The curve is
-/// Inter's dynamic metrics (<https://rsms.me/inter/dynmetrics/>), which
-/// suits a grotesk like Public Sans.
+/// grow, since letters drawn large read too far apart.
 pub fn tracking(size: f32) -> f32 {
     if size < 18.0 {
         0.0
@@ -324,8 +436,9 @@ pub fn menu_style(style: &mut Style) {
     style.spacing.button_padding = vec2(roles.inset_row, SPACE_0);
     style.spacing.interact_size.y = MENU_ROW;
     style.spacing.item_spacing.y = SPACE_0;
-    let corner =
-        CornerRadius::same((pill().nw - roles.inset_popover as u8).min((MENU_ROW / 2.0) as u8));
+    let corner = CornerRadius::same(
+        (menu_radius().nw - roles.inset_popover as u8).min((MENU_ROW / 2.0) as u8),
+    );
     let widgets = &mut style.visuals.widgets;
     for state in [
         &mut widgets.inactive,
@@ -337,8 +450,8 @@ pub fn menu_style(style: &mut Style) {
     }
 }
 
-/// The weights the legacy app sets its labels and titles in, besides
-/// regular: `font-medium` and `font-semibold`.
+/// The weights Noura's design system uses for labels and titles:
+/// regular, medium, and semibold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Weight {
     Regular,
@@ -474,39 +587,22 @@ fn style(palette: Palette, mut visuals: Visuals) -> Style {
     visuals.override_text_color = None;
     visuals.panel_fill = palette.background;
     visuals.window_fill = palette.popover;
-    visuals.window_stroke = Stroke::new(1.0, palette.border);
-    // Dialogs and menus take the legacy popover shapes: 24 px dialogs,
-    // 18 px menus, a hairline ring and a soft shadow.
-    visuals.window_corner_radius = CornerRadius::same(24);
-    visuals.menu_corner_radius = pill();
-    visuals.window_shadow = Shadow {
-        offset: [0, 20],
-        blur: 25,
-        spread: 0,
-        color: Color32::from_black_alpha(26),
-    };
-    visuals.popup_shadow = Shadow {
-        offset: [0, 10],
-        blur: 15,
-        spread: 0,
-        color: Color32::from_black_alpha(26),
-    };
+    visuals.window_stroke = Stroke::new(HAIRLINE, palette.border);
+    // Dialogs and menus take Noura's elevated popover shapes: 12 px corners,
+    // a hairline border and a soft shadow.
+    visuals.window_corner_radius = modal_radius();
+    visuals.menu_corner_radius = menu_radius();
+    visuals.window_shadow = WINDOW_SHADOW;
+    visuals.popup_shadow = POPUP_SHADOW;
     visuals.extreme_bg_color = palette.background;
     visuals.faint_bg_color = palette.muted;
     visuals.code_bg_color = palette.muted;
     visuals.error_fg_color = palette.destructive;
-    visuals.hyperlink_color = palette.foreground;
-    visuals.selection.bg_fill = palette.ring.gamma_multiply(0.5);
-    visuals.selection.stroke = Stroke::new(1.0, palette.foreground);
+    visuals.hyperlink_color = palette.brand;
+    visuals.selection.bg_fill = palette.brand_soft;
+    visuals.selection.stroke = Stroke::new(HAIRLINE, palette.foreground);
 
-    // Buttons are the legacy outline buttons: a pill with a hairline
-    // border, filled on hover.
-    let (fill, hover) = if palette == Palette::dark() {
-        (Color32::TRANSPARENT, palette.input.gamma_multiply(0.3))
-    } else {
-        (palette.background, palette.muted)
-    };
-    visuals.text_edit_bg_color = Some(palette.input.gamma_multiply(0.5));
+    visuals.text_edit_bg_color = Some(palette.control);
     let widgets = &mut visuals.widgets;
     for state in [
         &mut widgets.noninteractive,
@@ -515,29 +611,29 @@ fn style(palette: Palette, mut visuals: Visuals) -> Style {
         &mut widgets.active,
         &mut widgets.open,
     ] {
-        state.corner_radius = pill();
-        state.fg_stroke = Stroke::new(1.0, palette.foreground);
-        state.bg_stroke = Stroke::new(1.0, palette.border);
+        state.corner_radius = control_radius();
+        state.fg_stroke = Stroke::new(HAIRLINE, palette.foreground);
+        state.bg_stroke = Stroke::new(HAIRLINE, palette.border);
         state.expansion = 0.0;
     }
     widgets.noninteractive.bg_fill = palette.background;
     widgets.noninteractive.weak_bg_fill = palette.background;
-    widgets.inactive.bg_fill = palette.input.gamma_multiply(0.9);
-    widgets.inactive.weak_bg_fill = fill;
-    widgets.hovered.bg_fill = palette.input;
-    widgets.hovered.weak_bg_fill = hover;
-    widgets.active.bg_fill = palette.input;
-    widgets.active.weak_bg_fill = hover;
-    widgets.active.bg_stroke = Stroke::new(1.0, palette.ring);
-    widgets.open.bg_fill = palette.muted;
-    widgets.open.weak_bg_fill = palette.muted;
+    widgets.inactive.bg_fill = palette.control;
+    widgets.inactive.weak_bg_fill = palette.control;
+    widgets.hovered.bg_fill = palette.control_hover;
+    widgets.hovered.weak_bg_fill = palette.control_hover;
+    widgets.active.bg_fill = palette.control_hover;
+    widgets.active.weak_bg_fill = palette.control_hover;
+    widgets.active.bg_stroke = Stroke::new(HAIRLINE, palette.ring);
+    widgets.open.bg_fill = palette.accent;
+    widgets.open.weak_bg_fill = palette.accent;
 
     style.visuals = visuals;
     style
 }
 
-/// The legacy app's fields: a pill filled with `--input` at half
-/// strength and no border, ringed in `--ring` while it has the keyboard.
+/// Noura design system's text fields: elevated control surface with a hairline
+/// border at rest, and a brand stroke with a soft 3 px halo while active.
 struct Fields;
 
 impl StyleProvider<TextEditStyle> for Fields {
@@ -549,20 +645,22 @@ impl StyleProvider<TextEditStyle> for Fields {
             Palette::light()
         };
         let frame = &mut style.atom_layout.frame;
-        frame.corner_radius = pill();
+        frame.corner_radius = control_radius();
         // Text sits centered in the field's height.
         frame.inner_margin = margin_xy(SPACE_12, centered(CONTROL_HEIGHT, ICON));
         if frame.fill != Color32::TRANSPARENT {
-            frame.fill = palette.input.gamma_multiply(0.5);
-        }
-        if args.state == WidgetState::Active {
-            frame.stroke = Stroke::new(1.0, palette.ring);
-            frame.shadow = Shadow {
-                offset: [0, 0],
-                blur: 0,
-                spread: 3,
-                color: palette.ring.gamma_multiply(0.3),
-            };
+            frame.fill = palette.control;
+            if args.state == WidgetState::Active {
+                frame.stroke = Stroke::new(HAIRLINE, palette.brand);
+                frame.shadow = Shadow {
+                    offset: [0, 0],
+                    blur: 0,
+                    spread: 3,
+                    color: palette.brand.gamma_multiply(0.3),
+                };
+            } else {
+                frame.stroke = Stroke::new(HAIRLINE, palette.border);
+            }
         } else {
             frame.stroke = Stroke::NONE;
         }
@@ -601,33 +699,55 @@ pub fn oklch_alpha(lightness: f32, chroma: f32, hue: f32, alpha: f32) -> Color32
 mod tests {
     use super::*;
 
-    fn close(color: Color32, hex: u32) -> bool {
-        let expected = [(hex >> 16) as u8, (hex >> 8) as u8, hex as u8];
-        color.to_array()[..3]
-            .iter()
-            .zip(expected)
-            .all(|(actual, expected)| actual.abs_diff(expected) <= 2)
-    }
-
-    /// The tokens are Tailwind's neutral and red palette; these are its
-    /// published sRGB values.
+    /// Noura's light and dark design tokens resolve to the adopted sRGB
+    /// and alpha values.
     #[test]
-    fn tokens_convert_to_the_palette_s_srgb_values() {
-        for (color, hex) in [
-            (oklch(1.0, 0.0, 0.0), 0xffffff),
-            (oklch(0.985, 0.0, 0.0), 0xfafafa),
-            (oklch(0.97, 0.0, 0.0), 0xf5f5f5),
-            (oklch(0.922, 0.0, 0.0), 0xe5e5e5),
-            (oklch(0.708, 0.0, 0.0), 0xa1a1a1),
-            (oklch(0.556, 0.0, 0.0), 0x737373),
-            (oklch(0.269, 0.0, 0.0), 0x262626),
-            (oklch(0.205, 0.0, 0.0), 0x171717),
-            (oklch(0.145, 0.0, 0.0), 0x0a0a0a),
-            (oklch(0.577, 0.245, 27.325), 0xe7000b),
-            (oklch(0.704, 0.191, 22.216), 0xff6467),
-        ] {
-            assert!(close(color, hex), "{color:?} is not #{hex:06x}");
-        }
+    fn noura_palette_tokens_match_design_system_values() {
+        let light = Palette::light();
+        assert_eq!(light.background, hex_rgb(0xffffff));
+        assert_eq!(light.sidebar, hex_rgb(0xf8f8fa));
+        assert_eq!(light.surface, hex_rgb(0xffffff));
+        assert_eq!(light.popover, hex_rgb(0xffffff));
+        assert_eq!(light.control, hex_rgb(0xffffff));
+        assert_eq!(light.control_hover, hex_rgb(0xf4f4f8));
+        assert_eq!(light.foreground, hex_rgb(0x211d1d));
+        assert_eq!(light.primary, hex_rgb(0x16161a));
+        assert_eq!(light.primary_foreground, hex_rgb(0xffffff));
+        assert_eq!(light.secondary, hex_rgb(0xffffff));
+        assert_eq!(light.muted, hex_rgb(0xf4f4f7));
+        assert_eq!(light.muted_foreground, hex_rgb(0x636161));
+        assert_eq!(light.accent, hex_rgb(0xf0f0f5));
+        assert_eq!(light.sidebar_accent, hex_rgb(0xececf2));
+        assert_eq!(light.brand, hex_rgb(0x6663d8));
+        assert_eq!(light.brand_soft, hex_rgba(0x6663d8, 0.10));
+        assert_eq!(light.ring, hex_rgb(0x6663d8));
+        assert_eq!(light.border, hex_rgba(0x211d1d, 0.08));
+        assert_eq!(light.sidebar_border, hex_rgba(0x211d1d, 0.07));
+        assert_eq!(light.input, hex_rgba(0x211d1d, 0.10));
+        assert_eq!(light.destructive, hex_rgb(0xd92d20));
+
+        let dark = Palette::dark();
+        assert_eq!(dark.background, hex_rgb(0x0b0b0d));
+        assert_eq!(dark.sidebar, hex_rgb(0x101013));
+        assert_eq!(dark.surface, hex_rgb(0x121215));
+        assert_eq!(dark.popover, hex_rgb(0x121215));
+        assert_eq!(dark.control, hex_rgb(0x1c1c21));
+        assert_eq!(dark.control_hover, hex_rgb(0x24242b));
+        assert_eq!(dark.foreground, hex_rgb(0xf6f7f4));
+        assert_eq!(dark.primary, hex_rgb(0xf6f7f4));
+        assert_eq!(dark.primary_foreground, hex_rgb(0x0b0b0d));
+        assert_eq!(dark.secondary, hex_rgb(0x1c1c21));
+        assert_eq!(dark.muted, hex_rgb(0x18181d));
+        assert_eq!(dark.muted_foreground, hex_rgb(0xa8a5b5));
+        assert_eq!(dark.accent, hex_rgb(0x1d1d23));
+        assert_eq!(dark.sidebar_accent, hex_rgb(0x1c1c22));
+        assert_eq!(dark.brand, hex_rgb(0x9391fe));
+        assert_eq!(dark.brand_soft, hex_rgba(0x9391fe, 0.14));
+        assert_eq!(dark.ring, hex_rgb(0x9391fe));
+        assert_eq!(dark.border, hex_rgba(0xffffff, 0.08));
+        assert_eq!(dark.sidebar_border, hex_rgba(0xffffff, 0.07));
+        assert_eq!(dark.input, hex_rgba(0xffffff, 0.10));
+        assert_eq!(dark.destructive, hex_rgb(0xff6b6b));
     }
 
     #[test]
@@ -636,13 +756,71 @@ mod tests {
             oklch_alpha(1.0, 0.0, 0.0, 0.10),
             Color32::from_rgba_unmultiplied(255, 255, 255, 26)
         );
+        assert_eq!(Palette::light().brand_soft.a(), 26);
+        assert_eq!(Palette::light().border.a(), 20);
+        assert_eq!(Palette::light().sidebar_border.a(), 18);
+        assert_eq!(Palette::light().input.a(), 26);
+        assert_eq!(Palette::dark().brand_soft.a(), 36);
+        assert_eq!(Palette::dark().border.a(), 20);
+        assert_eq!(Palette::dark().sidebar_border.a(), 18);
+        assert_eq!(Palette::dark().input.a(), 26);
     }
 
     #[test]
-    fn the_radius_scale_follows_the_legacy_tokens() {
+    fn semantic_radii_and_scale_match_design_system() {
+        assert_eq!(
+            [
+                control_sm_radius(),
+                control_radius(),
+                card_radius(),
+                menu_radius(),
+                modal_radius(),
+                pill(),
+            ],
+            [6, 8, 10, 12, 12, 18].map(CornerRadius::same)
+        );
         assert_eq!(
             [radius(0.6), radius(0.8), radius(1.0), radius(1.4), pill()],
             [6, 8, 10, 14, 18].map(CornerRadius::same)
         );
+    }
+
+    #[test]
+    fn surface_frames_and_menu_style_use_design_tokens() {
+        let ctx = egui::Context::default();
+        install(&ctx);
+
+        ctx.set_theme(Theme::Light);
+        let light = Palette::light();
+        let light_card = card_frame(&ctx);
+        assert_eq!(light_card.fill, light.surface);
+        assert_eq!(light_card.corner_radius, card_radius());
+        assert_eq!(light_card.stroke, Stroke::new(HAIRLINE, light.border));
+        assert_eq!(light_card.shadow, surface_shadow(false));
+
+        let light_modal = modal_frame(&ctx);
+        assert_eq!(light_modal.fill, light.popover);
+        assert_eq!(light_modal.corner_radius, modal_radius());
+        assert_eq!(light_modal.stroke, Stroke::new(HAIRLINE, light.border));
+
+        let light_popover = popover_frame(&ctx);
+        assert_eq!(light_popover.fill, light.popover);
+        assert_eq!(light_popover.corner_radius, menu_radius());
+        assert_eq!(light_popover.inner_margin, margin(SPACE_4));
+
+        ctx.set_theme(Theme::Dark);
+        let dark = Palette::dark();
+        let dark_card = card_frame(&ctx);
+        assert_eq!(dark_card.fill, dark.surface);
+        assert_eq!(dark_card.shadow, surface_shadow(true));
+
+        let mut menu = Style::default();
+        menu_style(&mut menu);
+        assert_eq!(
+            menu.visuals.widgets.inactive.corner_radius,
+            CornerRadius::same(8)
+        );
+        assert_eq!(tracking(BODY_SIZE), 0.0);
+        assert!(tracking(LARGE_TITLE_SIZE) < 0.0);
     }
 }
