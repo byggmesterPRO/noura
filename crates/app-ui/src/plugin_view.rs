@@ -292,7 +292,7 @@ pub(crate) fn has_page_heading(frame: &PluginFrame, page_id: &str) -> bool {
 /// The plugin page `page_id`.
 pub(crate) fn show(ui: &mut Ui, app: &mut App, pass: Pass, page_id: &str) {
     let Some(view) = pass.frame.page(page_id) else {
-        muted(ui, "Its plugin isn't running.");
+        muted(ui, "This plugin is off. Enable it in Settings > Plugins.");
         return;
     };
     show_view(ui, app, pass.window, Place::Page(page_id), view);
@@ -321,7 +321,7 @@ pub(crate) fn show_section(
 /// plugin by node ID.
 pub(crate) fn show_settings(ui: &mut Ui, app: &mut App, pass: Pass, section_id: &str) {
     let Some(view) = pass.frame.settings(section_id) else {
-        muted(ui, "Its plugin isn't running.");
+        muted(ui, "This plugin is off. Enable it in Settings > Plugins.");
         return;
     };
     show_view(ui, app, pass.window, Place::Settings(section_id), view);
@@ -405,7 +405,7 @@ fn problem(ui: &mut Ui, reason: &str) {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(
-                    RichText::new("Noura can't show this")
+                    RichText::new("Noura can\u{2019}t show this")
                         .strong()
                         .color(palette.destructive),
                 );
@@ -688,10 +688,10 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             crate::browser_pane::part(ui, kit.app, run);
         }
         ViewKind::Host(app_core::HostKind::RunLocation(run)) => {
-            crate::location::run_chip(ui, kit.app, run);
+            kit.popup_open |= crate::location::run_chip(ui, kit.app, run);
         }
         ViewKind::Host(app_core::HostKind::ComposerLocation) => {
-            crate::location::composer_chip(ui, kit.app, &node.id);
+            kit.popup_open |= crate::location::composer_chip(ui, kit.app, &node.id);
         }
         ViewKind::Popover { .. }
         | ViewKind::Item { .. }

@@ -587,15 +587,30 @@ fn draw_cells(
             if let Some(more) = &cell.more {
                 let label = format!("+{} more", more.entries.len());
                 let id = input.grid_id.with(("more", cell.label.as_str()));
-                let response = cell_ui.interact(more.rect, id, Sense::CLICK);
+                let response = cell_ui.interact(more.rect, id, Sense::click());
                 response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
-                let color = if response.hovered() {
+                let pressed = response.is_pointer_button_down_on();
+                let rounding = CornerRadius::same(4);
+                let painter = cell_ui.painter();
+                if pressed {
+                    painter.rect_filled(
+                        more.rect,
+                        rounding,
+                        mix(palette.accent, palette.foreground, 0.04),
+                    );
+                } else if response.hovered() {
+                    painter.rect_filled(more.rect, rounding, palette.accent);
+                }
+                if response.has_focus() {
+                    crate::common::focus_ring(painter, more.rect, rounding, &palette);
+                }
+                let color = if pressed || response.hovered() || response.has_focus() {
                     palette.foreground
                 } else {
                     palette.muted_foreground
                 };
                 let galley = text(&cell_ui, &label, more.rect.width() - 8.0, SUPPORTING_SIZE);
-                cell_ui.painter().galley(
+                painter.galley(
                     Align2::LEFT_CENTER
                         .anchor_size(
                             pos2(more.rect.left() + 4.0, more.rect.center().y),
@@ -941,6 +956,20 @@ fn hours(
         let (rect, _) = ui.allocate_exact_size(vec2(width, day_height), Sense::hover());
         let rows = hour_rows(ui, grid, rect.min, &xs, width);
         draw_cells(ui, &rows, 2, grid, input, kit, outcome);
+        if let Some(today_index) = grid.days.iter().position(|day| day.date == grid.today) {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs(60));
+            let now = Timestamp::now().to_zoned(grid.time_zone.clone()).time();
+            let minutes = f32::from(now.hour()) * 60.0 + f32::from(now.minute());
+            let y = rect.min.y + minutes / 60.0 * HOUR_HEIGHT;
+            let painter = ui.painter();
+            painter.hline(
+                xs[today_index]..=xs[today_index + 1],
+                y,
+                Stroke::new(1.5, palette.destructive),
+            );
+            painter.circle_filled(pos2(xs[today_index], y), 3.5, palette.destructive);
+        }
     });
     Rect::from_min_max(top_left, pos2(top_left.x + width, viewport.bottom()))
 }
@@ -1066,7 +1095,7 @@ fn day_number(
     let color = if today {
         ui.painter()
             .rect_filled(marker, pill(), palette.destructive);
-        Color32::WHITE
+        crate::theme::contrast_ink(palette.destructive)
     } else if in_month {
         palette.foreground
     } else {
@@ -1105,11 +1134,24 @@ fn paint_entry(
     let rounding = CornerRadius::same(4);
     let pressed = response.is_pointer_button_down_on();
     let (fill, foreground, quiet) = if selected {
-        let fill = color.unwrap_or(palette.primary);
-        let text = if color.is_some() {
-            Color32::WHITE
+        let base_fill = color.unwrap_or(palette.primary);
+        let shift = if pressed {
+            0.16
+        } else if response.hovered() {
+            0.08
         } else {
-            palette.primary_foreground
+            0.0
+        };
+        let fill = if shift > 0.0 {
+            mix(base_fill, crate::theme::contrast_ink(base_fill), shift)
+        } else {
+            base_fill
+        };
+        let text = match grid.colors[shown.entry] {
+            Some(plugin_color) if shift == 0.0 => {
+                crate::theme::plugin_color_ink(ui.ctx(), plugin_color)
+            }
+            _ => crate::theme::contrast_ink(fill),
         };
         (fill, text, text)
     } else if in_month {
@@ -1147,7 +1189,7 @@ fn paint_entry(
     let mut left = rect.left() + 6.0;
     if in_month {
         let dot = if selected {
-            Color32::WHITE
+            foreground
         } else {
             color.unwrap_or(palette.muted_foreground)
         };
@@ -1163,7 +1205,7 @@ fn paint_entry(
                 ne: 0,
                 se: 0,
             },
-            color.unwrap_or(palette.border),
+            color.unwrap_or(palette.muted_foreground.gamma_multiply(0.45)),
         );
         left = rect.left() + 7.0;
     }

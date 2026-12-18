@@ -523,7 +523,7 @@ fn the_composer_starts_a_run() {
     let form = harness.get_by_role_and_label(Role::Form, BOX);
     // The chips carry their names; the place is this device.
     form.get_by_role_and_label(Role::ComboBox, "Orb");
-    let place = form.get_by_role_and_label(Role::ComboBox, "Where it runs");
+    let place = form.get_by_role_and_label(Role::ComboBox, "Run on");
     assert_eq!(place.value().as_deref(), Some(this_device()));
     // The menu picks a place, checked and kept as the next run's place.
     place.click();
@@ -535,7 +535,7 @@ fn the_composer_starts_a_run() {
     assert_eq!(
         harness
             .get_by_role_and_label(Role::Form, BOX)
-            .get_by_role_and_label(Role::ComboBox, "Where it runs")
+            .get_by_role_and_label(Role::ComboBox, "Run on")
             .value()
             .as_deref(),
         Some(this_device())

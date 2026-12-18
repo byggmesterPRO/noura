@@ -14,12 +14,11 @@
 //! and open a popup: a month with Today, Tomorrow and Next week, or a menu
 //! of the options with a check by the chosen one. A pick sends `changed`.
 
-use app_core::{
-    EditableStyle, Field, InputValue, PickerOption, PluginColor, PluginEvent, PluginIcon, ViewNode,
-};
+use app_core::{EditableStyle, Field, InputValue, PickerOption, PluginEvent, PluginIcon, ViewNode};
 use egui::{
     Align2, Color32, FontId, Frame, Id, Key, Margin, Modifiers, Popup, PopupCloseBehavior,
-    PopupKind, Rect, Response, Sense, Shape, Stroke, StrokeKind, TextEdit, Ui, Vec2, WidgetInfo,
+    PopupKind, Rect, Response, Sense, Shape, Stroke, StrokeKind, TextEdit, TextWrapMode, Ui, Vec2,
+    WidgetInfo, WidgetText,
     accesskit::{HasPopup, Role},
     pos2, vec2,
 };
@@ -33,7 +32,7 @@ use crate::{
     common::{self, Btn, Size, Variant, mix},
     dates::DateNames,
     icons,
-    theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, TITLE_SIZE, Weight, font, oklch},
+    theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, TITLE_SIZE, Weight, font, plugin_color},
 };
 
 /// What editable text remembers between frames, in egui's memory under
@@ -129,6 +128,13 @@ pub(super) fn editable(
             control_radius(),
             palette.muted,
             Stroke::new(HAIRLINE, palette.brand),
+            StrokeKind::Inside,
+        )),
+        EditableStyle::Add if response.hovered() => Shape::Rect(egui::epaint::RectShape::new(
+            rect,
+            control_radius(),
+            palette.control_hover,
+            Stroke::new(HAIRLINE, palette.border),
             StrokeKind::Inside,
         )),
         EditableStyle::Add => Shape::rect_filled(rect, control_radius(), palette.muted),
@@ -282,7 +288,7 @@ fn chip(ui: &mut Ui, mark: Option<&Mark>, text: &str, muted: bool, caret: bool) 
                 control_sm_radius(),
                 mix(palette.accent, palette.foreground, 0.04),
             );
-        } else if response.hovered() || response.has_focus() {
+        } else if response.hovered() || (response.has_focus() && common::focus_visible(ui.ctx())) {
             painter.rect_filled(rect, control_sm_radius(), palette.accent);
         }
         if response.has_focus() && common::focus_visible(ui.ctx()) {
@@ -343,21 +349,6 @@ fn paint_flag(painter: &egui::Painter, square: Rect, color: Color32) {
         color,
         Stroke::NONE,
     ));
-}
-
-/// A color of Noura's palette, for the light or dark theme.
-fn named(color: PluginColor, dark: bool) -> Color32 {
-    let (lightness, chroma) = if dark { (0.72, 0.15) } else { (0.62, 0.17) };
-    match color {
-        PluginColor::Red => oklch(lightness, chroma, 25.0),
-        PluginColor::Orange => oklch(lightness, chroma, 55.0),
-        PluginColor::Yellow => oklch(lightness + 0.1, chroma, 90.0),
-        PluginColor::Green => oklch(lightness, chroma, 150.0),
-        PluginColor::Blue => oklch(lightness, chroma, 255.0),
-        PluginColor::Purple => oklch(lightness, chroma, 300.0),
-        PluginColor::Brown => oklch(lightness - 0.1, chroma * 0.5, 55.0),
-        PluginColor::Gray => oklch(lightness, 0.0, 0.0),
-    }
 }
 
 /// Say to screen readers that the button behind `response` is named
@@ -533,6 +524,7 @@ const TIME_STEP_MINUTES: u16 = 15;
 /// forms' date-time inputs. Returns the time picked, only on a pick.
 pub(super) fn time_control(
     ui: &mut Ui,
+    kit: &mut Kit,
     id: Id,
     label: &str,
     placeholder: &str,
@@ -540,6 +532,7 @@ pub(super) fn time_control(
 ) -> Option<String> {
     let held = value.filter(|time| !time.is_empty());
     let mut open: bool = ui.data(|data| data.get_temp(id)).unwrap_or(false);
+    kit.popup_open |= open;
     let response = chip(ui, None, held.unwrap_or(placeholder), held.is_none(), true);
     if response.clicked() {
         open = !open;
@@ -589,7 +582,7 @@ pub(super) fn time_control(
                             label: time.clone(),
                             color: None,
                         };
-                        let row = option_row(ui, &option, on, false);
+                        let row = option_row(ui, &option, on);
                         if on && opening {
                             row.scroll_to_me(Some(egui::Align::Center));
                         }
@@ -674,8 +667,13 @@ fn month_grid(
                         pill(),
                         mix(palette.accent, palette.foreground, 0.04),
                     );
-                } else if response.hovered() || response.has_focus() {
+                } else if response.hovered()
+                    || (response.has_focus() && common::focus_visible(ui.ctx()))
+                {
                     painter.rect_filled(circle, pill(), palette.accent);
+                }
+                if response.has_focus() {
+                    common::focus_ring(painter, circle, pill(), &palette);
                 }
                 let weight = if day == today {
                     Weight::Semibold
@@ -707,13 +705,12 @@ pub(super) fn picker(
     kit: &mut Kit,
 ) {
     let id = kit.id(&node.id);
-    let dark = ui.visuals().dark_mode;
     let current = options
         .iter()
         .find(|option| Some(option.id.as_str()) == chosen);
     let mark = current
         .and_then(|option| option.color)
-        .map(|color| Mark::Flag(named(color, dark)));
+        .map(|color| Mark::Flag(plugin_color(ui.ctx(), color)));
     let text = current.map_or(label, |option| option.label.as_str());
     let mut open: bool = ui.data(|data| data.get_temp(id)).unwrap_or(false);
     kit.popup_open |= open;
@@ -751,7 +748,7 @@ pub(super) fn picker(
                 .show(ui, |ui| {
                     for option in options {
                         let on = Some(option.id.as_str()) == chosen;
-                        let row = option_row(ui, option, on, dark);
+                        let row = option_row(ui, option, on);
                         if on && opening {
                             row.scroll_to_me(Some(egui::Align::Center));
                         }
@@ -783,7 +780,7 @@ const MENU_HEIGHT: f32 = 320.0;
 
 /// An option in a picker's menu: its mark, its label, and a check when
 /// it's the chosen one.
-fn option_row(ui: &mut Ui, option: &PickerOption, on: bool, dark: bool) -> Response {
+fn option_row(ui: &mut Ui, option: &PickerOption, on: bool) -> Response {
     let palette = Palette::of(ui.ctx());
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(vec2(width, 30.0), Sense::click());
@@ -793,28 +790,33 @@ fn option_row(ui: &mut Ui, option: &PickerOption, on: bool, dark: bool) -> Respo
         if response.is_pointer_button_down_on() {
             painter.rect_filled(
                 rect,
-                control_sm_radius(),
-                mix(palette.accent, palette.foreground, 0.04),
+                control_radius(),
+                mix(palette.accent, palette.foreground, 0.05),
             );
         } else if response.hovered() || response.has_focus() {
-            painter.rect_filled(rect, control_sm_radius(), palette.accent);
+            painter.rect_filled(rect, control_radius(), palette.accent);
         }
         if response.has_focus() {
-            common::focus_ring(painter, rect, control_sm_radius(), &palette);
+            common::focus_ring(painter, rect, control_radius(), &palette);
         }
         let mut x = rect.left() + 8.0;
         if let Some(color) = option.color {
             let square = Rect::from_center_size(pos2(x + 7.0, rect.center().y), Vec2::splat(14.0));
-            paint_flag(painter, square, named(color, dark));
+            paint_flag(painter, square, plugin_color(ui.ctx(), color));
             x += 22.0;
         }
-        painter.text(
-            pos2(x, rect.center().y),
-            Align2::LEFT_CENTER,
-            &option.label,
-            FontId::proportional(BODY_SIZE),
-            palette.foreground,
+        let room = (rect.right() - 28.0 - x).max(0.0);
+        let galley = WidgetText::from(
+            egui::RichText::new(&option.label).font(FontId::proportional(BODY_SIZE)),
+        )
+        .into_galley(
+            ui,
+            Some(TextWrapMode::Truncate),
+            room,
+            egui::TextStyle::Body,
         );
+        let at = Align2::LEFT_CENTER.anchor_size(pos2(x, rect.center().y), galley.size());
+        painter.galley(at.min, galley, palette.foreground);
         if on {
             let square = Rect::from_center_size(
                 pos2(rect.right() - 14.0, rect.center().y),

@@ -173,7 +173,7 @@ fn the_run_bar_follows_the_status() {
     wait_until(harness, |harness| {
         has_text(harness, "Hold the run") && has_text(harness, "Running")
     });
-    harness.get_by_role_and_label(Role::Button, &format!("Where it runs: {}", this_device()));
+    harness.get_by_role_and_label(Role::Button, &format!("Run on: {}", this_device()));
     run_button(harness, "Stop").expect("Stop while it runs");
     assert!(run_button(harness, "Continue").is_none());
 

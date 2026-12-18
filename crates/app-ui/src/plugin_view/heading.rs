@@ -89,17 +89,33 @@ pub(super) fn heading(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             } else if page {
                 (LARGE_TITLE_SIZE, Weight::Semibold)
             } else if inbox_section {
-                (BODY_SIZE + 2.0, Weight::Medium)
+                (TITLE_SIZE, Weight::Medium)
             } else {
                 (BODY_SIZE, Weight::Medium)
             };
             let title = themed_text(ui.ctx(), text, size, weight).color(palette.foreground);
             if *level == HeadingLevel::Page {
+                // Measure the title + optional detail so the trailing buttons
+                // center vertically against the whole block.
+                let title_font = crate::theme::font(ui.ctx(), size, weight);
+                let detail_font = egui::FontId::proportional(SUPPORTING_SIZE);
+                let block_height = ui.fonts_mut(|fonts| {
+                    fonts.row_height(&title_font)
+                        + if detail.is_some() {
+                            fonts.row_height(&detail_font)
+                        } else {
+                            0.0
+                        }
+                });
+                let row_height = height.max(block_height);
+                ui.set_min_height(row_height);
                 // The controls take their room first, from the end, and the
                 // title and detail share what is left, cut short with an
                 // ellipsis rather than running under the buttons.
-                let row =
-                    egui::Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), height));
+                let row = egui::Rect::from_min_size(
+                    ui.cursor().min,
+                    vec2(ui.available_width(), row_height),
+                );
                 let mut end = ui.new_child(
                     UiBuilder::new()
                         .max_rect(row)

@@ -22,8 +22,8 @@ use super::{
 };
 use crate::common::{NodeBounds, mix};
 use crate::theme::{
-    BODY_SIZE, HAIRLINE, Palette, SUPPORTING_SIZE, Weight, card_radius, font, pill, plugin_color,
-    surface_shadow,
+    BODY_SIZE, HAIRLINE, Palette, SUPPORTING_SIZE, Weight, control_radius, font, modal_radius,
+    pill, plugin_color, surface_shadow,
 };
 use crate::theme::{SPACE_8, SPACE_16};
 
@@ -289,6 +289,10 @@ fn draw(ui: &mut Ui, board: &ViewNode, kit: &mut Kit) {
     ui.allocate_rect(whole, Sense::hover());
     let palette = Palette::of(ui.ctx());
     let dragging = drag::dragging(ui, board_id);
+    let viewport = ui.clip_rect();
+    let drop_target = dragging
+        .as_ref()
+        .and_then(|dragged| drop_target(&columns, &layout, dragged, drag::pointer(ui)));
     let selected_place = state
         .selected
         .as_deref()
@@ -302,7 +306,8 @@ fn draw(ui: &mut Ui, board: &ViewNode, kit: &mut Kit) {
     let mut menu_closed = false;
     for (column_index, column) in columns.iter().enumerate() {
         let (rect, body) = layout.columns[column_index];
-        paint_column(ui, rect, body, column, &palette);
+        let is_target = drop_target.is_some_and(|(to, _)| to == column_index);
+        paint_column(ui, rect, body, column, is_target, &palette);
         let builder = UiBuilder::new()
             .id_salt(("column", column.id))
             .max_rect(rect)
@@ -402,7 +407,16 @@ fn draw(ui: &mut Ui, board: &ViewNode, kit: &mut Kit) {
         kit.events.push(PluginEvent::Chosen(item));
     }
     if let Some(dragged) = dragging {
-        drop_on_board(ui, kit, board, &columns, &layout, &dragged);
+        drop_on_board(
+            ui,
+            kit,
+            board,
+            &columns,
+            &layout,
+            &dragged,
+            drop_target,
+            viewport,
+        );
     }
 
     // Pointer and focus changes, then what the keys asked for.
@@ -447,30 +461,19 @@ fn draw(ui: &mut Ui, board: &ViewNode, kit: &mut Kit) {
     ui.data_mut(|data| data.insert_temp(board_id, state));
 }
 
-/// While a card of `board` is dragged, the line where it would land, and
-/// on release the move event, unless it would land where it is.
-fn drop_on_board(
-    ui: &mut Ui,
-    kit: &mut Kit,
-    board: &ViewNode,
+/// Compute the column and card index where `dragged` would land at `pointer`.
+fn drop_target(
     columns: &[Column],
     layout: &Layout,
     dragged: &drag::Dragged,
-) {
-    drag::follow_pointer(ui, &dragged.label);
-    let Some(from) = find(columns, &dragged.item) else {
-        return;
-    };
-    let Some(pointer) = drag::pointer(ui) else {
-        return;
-    };
-    let Some(to) = layout
+    pointer: Option<Pos2>,
+) -> Option<(usize, usize)> {
+    let from = find(columns, &dragged.item)?;
+    let pointer = pointer?;
+    let to = layout
         .columns
         .iter()
-        .position(|(rect, _)| rect.contains(pointer))
-    else {
-        return;
-    };
+        .position(|(rect, _)| rect.contains(pointer))?;
     // The cards the dragged card would land among, and how many of them
     // sit above the pointer.
     let others: Vec<Rect> = layout.cards[to]
@@ -483,9 +486,50 @@ fn drop_on_board(
         .iter()
         .take_while(|rect| rect.center().y < pointer.y)
         .count();
-    if (to, position) == from {
+    ((to, position) != from).then_some((to, position))
+}
+
+/// While a card of `board` is dragged, auto-scroll horizontally near the
+/// viewport edges, draw the line where it would land, and emit one move
+/// event on release unless it would land where it started.
+#[allow(clippy::too_many_arguments)]
+fn drop_on_board(
+    ui: &mut Ui,
+    kit: &mut Kit,
+    board: &ViewNode,
+    columns: &[Column],
+    layout: &Layout,
+    dragged: &drag::Dragged,
+    target: Option<(usize, usize)>,
+    viewport: Rect,
+) {
+    drag::follow_pointer(ui, dragged);
+    let Some(pointer) = drag::pointer(ui) else {
         return;
+    };
+    const EDGE_ZONE: f32 = 48.0;
+    const MAX_SCROLL_STEP: f32 = 12.0;
+    if pointer.x < viewport.left() + EDGE_ZONE {
+        let strength = ((viewport.left() + EDGE_ZONE - pointer.x) / EDGE_ZONE).clamp(0.0, 1.0);
+        ui.scroll_with_delta(vec2(strength * MAX_SCROLL_STEP, 0.0));
+        ui.ctx().request_repaint();
+    } else if pointer.x > viewport.right() - EDGE_ZONE {
+        let strength = ((pointer.x - (viewport.right() - EDGE_ZONE)) / EDGE_ZONE).clamp(0.0, 1.0);
+        ui.scroll_with_delta(vec2(-strength * MAX_SCROLL_STEP, 0.0));
+        ui.ctx().request_repaint();
     }
+    let Some(from) = find(columns, &dragged.item) else {
+        return;
+    };
+    let Some((to, position)) = target else {
+        return;
+    };
+    let others: Vec<Rect> = layout.cards[to]
+        .iter()
+        .enumerate()
+        .filter(|&(index, _)| (to, index) != from)
+        .map(|(_, rect)| *rect)
+        .collect();
     let body = layout.columns[to].1;
     let y = match (
         position.checked_sub(1).map(|above| others[above]),
@@ -519,22 +563,35 @@ fn drop_on_board(
     }
 }
 
-/// A column's rounded surface, its optional status dot, label and count pill.
-fn paint_column(ui: &Ui, rect: Rect, _body: Rect, column: &Column, palette: &Palette) {
+/// A recessed column container with its optional status dot, label and count pill.
+fn paint_column(
+    ui: &Ui,
+    rect: Rect,
+    _body: Rect,
+    column: &Column,
+    target: bool,
+    palette: &Palette,
+) {
     if !ui.is_rect_visible(rect) {
         return;
     }
     let painter = ui.painter();
-    let dark = ui.visuals().dark_mode;
-    let corner = card_radius();
-    painter.add(surface_shadow(dark).as_shape(rect, corner));
+    let corner = modal_radius();
+    let stroke_color = if target {
+        palette.brand.gamma_multiply(0.5)
+    } else {
+        palette.border
+    };
     painter.rect(
         rect,
         corner,
-        palette.surface,
-        Stroke::new(HAIRLINE, palette.border),
+        palette.muted,
+        Stroke::new(HAIRLINE, stroke_color),
         egui::StrokeKind::Inside,
     );
+    if target {
+        painter.rect_filled(rect, corner, palette.brand_soft);
+    }
     let count = text(
         ui,
         &column.cards.len().to_string(),
@@ -595,26 +652,35 @@ fn paint_card(
     }
     let painter = ui.painter();
     let dark = ui.visuals().dark_mode;
-    let corner = card_radius();
+    let corner = control_radius();
     let pressed = !lifted && response.is_pointer_button_down_on();
+    let hovered = !lifted && response.hovered();
     let (fill, stroke_color, foreground) = if lifted {
         (
             palette.muted.gamma_multiply(0.6),
             palette.border.gamma_multiply(0.6),
             palette.muted_foreground,
         )
-    } else if selected {
-        (palette.surface, palette.brand, palette.foreground)
-    } else if pressed {
+    } else if selected && pressed {
         (
             mix(palette.control_hover, palette.foreground, 0.04),
             palette.brand,
             palette.foreground,
         )
-    } else if response.hovered() {
+    } else if selected && hovered {
+        (palette.control_hover, palette.brand, palette.foreground)
+    } else if selected {
+        (palette.surface, palette.brand, palette.foreground)
+    } else if pressed {
+        (
+            mix(palette.control_hover, palette.foreground, 0.04),
+            mix(palette.border, palette.foreground, 0.16),
+            palette.foreground,
+        )
+    } else if hovered {
         (
             palette.control_hover,
-            palette.ring.gamma_multiply(0.65),
+            mix(palette.border, palette.foreground, 0.12),
             palette.foreground,
         )
     } else {
@@ -631,7 +697,7 @@ fn paint_card(
         egui::StrokeKind::Inside,
     );
     if response.has_focus() {
-        crate::common::focus_ring(painter, rect.expand(1.0), corner, palette);
+        crate::common::focus_ring(painter, rect, corner, palette);
     }
     let width = rect.width() - 24.0;
     let label = egui::WidgetText::from(egui::RichText::new(card.label).font(font(

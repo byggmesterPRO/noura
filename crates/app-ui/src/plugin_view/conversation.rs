@@ -236,18 +236,48 @@ fn messages_area(
     }
     held.content = output.content_size.y;
     if output.state.clamped_offset().y < end - 4.0 {
-        let button = Rect::from_center_size(
+        let button_rect = Rect::from_center_size(
             pos2(area.center().x, area.bottom() - 24.0),
             vec2(32.0, 32.0),
         );
-        let mut button_ui = ui.new_child(UiBuilder::new().max_rect(button));
+        let mut button_ui = ui.new_child(UiBuilder::new().max_rect(button_rect));
         let palette = Palette::of(ui.ctx());
-        if Btn::icon_only(icons::CARET_DOWN, "Scroll to end")
-            .variant(Variant::Outline)
-            .fill(palette.background)
-            .show(&mut button_ui)
-            .clicked()
-        {
+        let dark = ui.visuals().dark_mode;
+        let (rect, response) = button_ui.allocate_exact_size(vec2(32.0, 32.0), Sense::click());
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Scroll to end"));
+        if button_ui.is_rect_visible(rect) {
+            let painter = button_ui.painter();
+            let pressed = response.is_pointer_button_down_on();
+            let hovered = response.hovered();
+            let fill = if pressed {
+                mix(palette.control_hover, palette.foreground, 0.04)
+            } else if hovered {
+                palette.control_hover
+            } else {
+                palette.surface
+            };
+            let paint_rect = if pressed { rect.shrink(0.5) } else { rect };
+            painter.add(surface_shadow(dark).as_shape(paint_rect, pill()));
+            painter.rect(
+                paint_rect,
+                pill(),
+                fill,
+                Stroke::new(HAIRLINE, palette.border),
+                egui::StrokeKind::Inside,
+            );
+            if response.has_focus() {
+                crate::common::focus_ring(painter, paint_rect, pill(), &palette);
+            }
+            let icon_rect = Rect::from_center_size(paint_rect.center(), vec2(16.0, 16.0));
+            icons::paint(
+                painter,
+                icons::CARET_DOWN,
+                icon_rect,
+                palette.foreground,
+                false,
+            );
+        }
+        if response.clicked() {
             held.to_end = true;
             ui.ctx().request_repaint();
         }
@@ -304,7 +334,7 @@ pub(super) fn quiet_line(ui: &mut Ui, text: &str) {
     ui.add(
         Label::new(
             RichText::new(text)
-                .size(SUPPORTING_SIZE + 1.0)
+                .size(SUPPORTING_SIZE)
                 .color(palette.muted_foreground),
         )
         .wrap(),
@@ -373,7 +403,7 @@ pub(super) fn message(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                     ui.add(
                         Label::new(
                             RichText::new(warning)
-                                .size(SUPPORTING_SIZE + 1.0)
+                                .size(SUPPORTING_SIZE)
                                 .color(palette.destructive),
                         )
                         .wrap(),
@@ -413,14 +443,29 @@ fn bubble(ui: &mut Ui, text: &str, palette: &Palette) {
     );
 }
 
-/// Three dots that say an answer has started and more is coming.
+/// Three dots that say an answer has started and more is coming, animated
+/// in a wave unless reduced motion is enabled.
 fn coming(ui: &mut Ui) {
     let palette = Palette::of(ui.ctx());
-    let (rect, _) = ui.allocate_exact_size(vec2(32.0, 20.0), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(vec2(32.0, 20.0), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::Status, true, "Thinking"));
+    let reduced = crate::theme::prefers_reduced_motion(ui.ctx());
+    let time = if reduced {
+        0.0
+    } else {
+        ui.ctx().request_repaint();
+        ui.input(|input| input.time) as f32
+    };
     for index in 0..3 {
-        let center = pos2(rect.left() + 6.0 + index as f32 * 10.0, rect.center().y);
+        let phase = (time * 4.5 - index as f32 * 0.7).sin() * 0.5 + 0.5;
+        let dy = if reduced { 0.0 } else { -phase * 3.0 };
+        let alpha = if reduced { 0.7 } else { 0.4 + phase * 0.5 };
+        let center = pos2(
+            rect.left() + 6.0 + index as f32 * 10.0,
+            rect.center().y + dy,
+        );
         ui.painter()
-            .circle_filled(center, 3.0, palette.muted_foreground.gamma_multiply(0.7));
+            .circle_filled(center, 3.0, palette.muted_foreground.gamma_multiply(alpha));
     }
 }
 
@@ -450,7 +495,7 @@ pub(super) fn activity(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     let (said, icon, color) = state_look(*state, &palette);
     let height = 28.0;
     let width = ui.available_width();
-    let text_font = font(ui.ctx(), SUPPORTING_SIZE + 1.0, Weight::Regular);
+    let text_font = font(ui.ctx(), SUPPORTING_SIZE, Weight::Regular);
     let badge_font = font(ui.ctx(), SUPPORTING_SIZE, Weight::Medium);
     let badge = (*state != ActivityState::Done).then(|| {
         ui.painter()
@@ -502,7 +547,12 @@ pub(super) fn activity(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         }
         let mut x = rect.left() + 8.0;
         let square = Rect::from_center_size(pos2(x + 7.0, rect.center().y), vec2(14.0, 14.0));
-        icons::paint(painter, icon, square, color, false);
+        if *state == ActivityState::Running {
+            crate::common::paint_spinner(ui, square, color);
+        } else {
+            icons::paint(ui.painter(), icon, square, color, false);
+        }
+        let painter = ui.painter();
         x += 22.0;
         let text_color = if *state == ActivityState::Failed {
             palette.destructive
@@ -606,7 +656,7 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
         .accessibility_role(Role::Form)
         .accessibility_label(parts.label);
     ui.bounded_scope(builder, |ui| {
-        Frame::new()
+        let frame = Frame::new()
             .fill(palette.surface)
             .stroke(Stroke::new(HAIRLINE, stroke))
             .corner_radius(modal_radius())
@@ -658,7 +708,8 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                                 }
                                 ViewKind::Button { label } => tool_button(ui, child, label, kit),
                                 ViewKind::Host(app_core::HostKind::ComposerLocation) => {
-                                    crate::location::composer_chip(ui, kit.app, &child.id);
+                                    kit.popup_open |=
+                                        crate::location::composer_chip(ui, kit.app, &child.id);
                                 }
                                 _ => {}
                             });
@@ -685,6 +736,14 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                     });
                 });
             });
+        if focused {
+            ui.painter().rect_stroke(
+                frame.response.rect.expand(1.5),
+                crate::theme::focus_halo_radius(modal_radius()),
+                Stroke::new(3.0, palette.brand.gamma_multiply(0.3)),
+                egui::StrokeKind::Middle,
+            );
+        }
     });
     if stop {
         kit.events.push(PluginEvent::Pressed(node.id.clone()));
@@ -768,17 +827,27 @@ fn folded(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                     ViewKind::Host(app_core::HostKind::ComposerLocation) => {
                         let menu = kit.app.composer_move_menu();
                         let platform = kit.app.platform();
-                        crate::common::menu_label(ui, "Where it runs");
+                        crate::common::menu_label(ui, "Run on");
                         for place in &menu.places {
                             let checked = place.current;
-                            let enabled = place.unavailable.is_none() && !place.current;
+                            let enabled = match place.unavailable {
+                                Some(app_core::PlaceUnavailable::NeedsPlan) => true,
+                                Some(_) => false,
+                                None => !place.current,
+                            };
                             let detail = place.unavailable.map(|reason| reason.label());
                             let label = place.location.name(platform);
                             let item = crate::common::menu_item(
                                 ui, None, &label, detail, checked, enabled,
                             );
                             if item.clicked() {
-                                let _ = kit.app.pick_composer_place(&place.location.id());
+                                if place.unavailable == Some(app_core::PlaceUnavailable::NeedsPlan)
+                                {
+                                    kit.app
+                                        .open_settings_at(app_core::settings_section::SYNC_ACCOUNT);
+                                } else {
+                                    let _ = kit.app.pick_composer_place(&place.location.id());
+                                }
                                 ui.close();
                             }
                         }

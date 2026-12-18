@@ -132,15 +132,19 @@ pub(super) fn pill(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     };
     let palette = Palette::of(ui.ctx());
     let text_font = font(ui.ctx(), BODY_SIZE, Weight::Medium);
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.clone(), text_font, palette.foreground);
     let lead = if avatar.is_some() {
         SMALL * 2.0 + 8.0
     } else {
         0.0
     };
     let padding = vec2(if avatar.is_some() { 8.0 } else { 14.0 }, 6.0);
+    let room = (ui.available_width() - padding.x - lead - 14.0).max(0.0);
+    let galley = egui::WidgetText::from(egui::RichText::new(label).font(text_font)).into_galley(
+        ui,
+        Some(egui::TextWrapMode::Truncate),
+        room,
+        egui::TextStyle::Body,
+    );
     let size = vec2(
         (lead + galley.size().x + 14.0 + padding.x).min(ui.available_width()),
         SMALL * 2.0 + padding.y * 2.0,
@@ -155,18 +159,26 @@ pub(super) fn pill(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     });
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        let fill = if response.is_pointer_button_down_on() {
-            mix(palette.control_hover, palette.foreground, 0.04)
-        } else if *open || response.hovered() {
-            palette.control_hover
+        let (fill, border) = if response.is_pointer_button_down_on() {
+            (
+                mix(palette.control_hover, palette.foreground, 0.10),
+                mix(palette.border, palette.foreground, 0.16),
+            )
+        } else if *open {
+            (
+                mix(palette.control_hover, palette.foreground, 0.06),
+                mix(palette.border, palette.foreground, 0.14),
+            )
+        } else if response.hovered() {
+            (palette.control_hover, palette.border)
         } else {
-            palette.control
+            (palette.control, palette.border)
         };
         painter.rect_filled(rect, pill_radius(), fill);
         painter.rect_stroke(
             rect,
             pill_radius(),
-            Stroke::new(HAIRLINE, palette.border),
+            Stroke::new(HAIRLINE, border),
             egui::StrokeKind::Inside,
         );
         if response.has_focus() {

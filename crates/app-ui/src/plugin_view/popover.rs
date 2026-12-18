@@ -103,7 +103,7 @@ fn place(anchor: Option<Rect>, size: Vec2, bounds: Rect) -> (Pos2, Option<(Side,
     };
     // The arrow meets the popover's edge across from the anchor's middle,
     // clear of the rounded corners.
-    let margin = ARROW_HALF + 8.0;
+    let margin = ARROW_HALF + 12.0;
     let tip = match side {
         Side::Right | Side::Left => {
             let y = clamp(
@@ -164,9 +164,10 @@ pub(super) fn popover(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         .iter()
         .find(|(id, _)| id == anchor)
         .and_then(|(_, rect)| *rect);
-    let size = ctx
+    let held_size = ctx
         .memory(|memory| memory.area_rect(id))
-        .map_or(vec2(WIDTH, 240.0), |rect| rect.size());
+        .map(|rect| rect.size());
+    let size = held_size.unwrap_or(vec2(WIDTH, 240.0));
     let (corner, pointer) = place(anchor_rect, size, ui.clip_rect());
 
     kit.popup_open = false;
@@ -193,6 +194,9 @@ pub(super) fn popover(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     kit.depth = depth;
     kit.in_popover = false;
     let rect = shown.response.rect;
+    if held_size.is_none() {
+        ctx.request_discard("popover measured for the first time");
+    }
 
     if let Some((side, tip)) = pointer {
         let painter = ctx.layer_painter(LayerId::new(Order::Foreground, id));
@@ -267,7 +271,7 @@ mod tests {
         let (side, tip) = pointer.unwrap();
         assert_eq!(side, Side::Left);
         // The arrow stays clear of the top corner.
-        assert_eq!(tip, pos2(1000.0 - 2.0, 8.0 + 17.0));
+        assert_eq!(tip, pos2(1000.0 - 2.0, 8.0 + 21.0));
     }
 
     #[test]
