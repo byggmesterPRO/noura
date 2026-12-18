@@ -1,15 +1,16 @@
 //! The workspace screen: the title bar row across the window, the rail
 //! and the sidebar under it, and the document area.
 
-use app_core::{FILES_PAGE, Platform, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, TabContent, TabPlace};
+use std::time::Instant;
+
+use app_core::{
+    CommandSource, FILES_PAGE, Platform, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, TabContent,
+    TabPlace, command_id,
+};
 use egui::{
-    CentralPanel, Color32, CornerRadius, Frame, Id, IdSalt, Margin, Panel, Pos2, Rect, RichText,
-    ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo,
-    accesskit::Role,
-    containers::panel::PanelState,
-    pos2,
-    text::{LayoutJob, TextFormat, TextWrapping},
-    vec2,
+    CentralPanel, CornerRadius, Frame, Id, IdSalt, Margin, Panel, Rect, RichText, ScrollArea,
+    Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, accesskit::Role,
+    containers::panel::PanelState, pos2, vec2,
 };
 
 use crate::{
@@ -20,19 +21,12 @@ use crate::{
     rail,
     tab_bar::{self},
     theme::{
-        HAIRLINE, ICON, Palette, RAIL_WIDTH, SPACE_0, SPACE_4, SPACE_6, SPACE_8, SPACE_16,
-        SPACE_24, TITLE_BAR_HEIGHT, TITLE_BUTTON, TITLE_SIZE, Weight, centered, control_radius,
-        font, margin,
+        HAIRLINE, ICON, ICON_SMALL, Palette, RAIL_ITEM, RAIL_WIDTH, SIDEBAR_SIZE, SPACE_0, SPACE_4,
+        SPACE_6, SPACE_8, SPACE_16, SPACE_24, SUPPORTING_SIZE, TITLE_BAR_HEIGHT, TITLE_BUTTON,
+        TITLE_SIZE, Weight, centered, control_radius, font, margin,
     },
     tree,
 };
-
-/// The widest the workspace switcher grows with the sidebar hidden.
-const SWITCHER_MAX_WIDTH: f32 = 200.0;
-/// The up-and-down chevron at the switcher's end.
-const CHEVRON: f32 = 12.0;
-/// The switcher's name.
-const SWITCHER_NAME_SIZE: f32 = 14.0;
 
 /// How far in from the window's start and end edges the window's own
 /// buttons reach, with the space after them, when the window draws them.
@@ -70,43 +64,25 @@ pub(crate) fn row_start(platform: Platform, zoom: f32, fullscreen: bool, start_r
 /// Where the title bar row puts its controls, from the window's left edge.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct RowPlaces {
-    pub switcher: Rect,
     pub toggle: Rect,
     /// Where the tabs start.
     pub tabs: f32,
 }
 
-/// Place the switcher, the sidebar toggle and the tabs in `row`. With the
-/// sidebar shown, `zone_end` is where the sidebar ends: the switcher fills
-/// the zone up to the toggle, which sits at the zone's end. With it
-/// hidden, the toggle comes first and the switcher takes `natural` width.
-pub(crate) fn row_places(row: Rect, start: f32, zone_end: Option<f32>, natural: f32) -> RowPlaces {
-    let at = |left: f32, width: f32| {
-        Rect::from_min_size(
-            pos2(left, row.top() + centered(TITLE_BAR_HEIGHT, TITLE_BUTTON)),
-            vec2(width, TITLE_BUTTON),
-        )
+/// Place the sidebar toggle and the tabs in `row`. The toggle stays
+/// anchored at `start`. With the sidebar shown, `zone_end` is where the
+/// sidebar ends and tabs start `SPACE_8` after it; with it hidden, tabs
+/// start `SPACE_8` after the toggle.
+pub(crate) fn row_places(row: Rect, start: f32, zone_end: Option<f32>) -> RowPlaces {
+    let toggle = Rect::from_min_size(
+        pos2(start, row.top() + centered(TITLE_BAR_HEIGHT, TITLE_BUTTON)),
+        vec2(TITLE_BUTTON, TITLE_BUTTON),
+    );
+    let tabs = match zone_end {
+        Some(end) => end + SPACE_8,
+        None => toggle.right() + SPACE_8,
     };
-    match zone_end {
-        Some(end) => {
-            let toggle = at(end - SPACE_8 - TITLE_BUTTON, TITLE_BUTTON);
-            let switcher_end = (toggle.left() - SPACE_4).max(start);
-            RowPlaces {
-                switcher: at(start, switcher_end - start),
-                toggle,
-                tabs: end + SPACE_8,
-            }
-        }
-        None => {
-            let toggle = at(start, TITLE_BUTTON);
-            let switcher = at(toggle.right() + SPACE_4, natural);
-            RowPlaces {
-                switcher,
-                toggle,
-                tabs: switcher.right() + SPACE_8,
-            }
-        }
-    }
+    RowPlaces { toggle, tabs }
 }
 
 pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui) {
@@ -133,7 +109,7 @@ pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui) {
                 rect.y_range(),
                 Stroke::new(HAIRLINE, palette.sidebar_border),
             );
-            rail::show(ui, &mut state.app);
+            rail::show(ui, state);
         });
     if state.app.layout().sidebar_shown {
         sidebar(state, ui);
@@ -183,9 +159,8 @@ struct Row {
 }
 
 /// The title bar row across the window, first pass: the window's buttons
-/// at the start, the workspace switcher and the sidebar toggle at the
-/// sidebar's end. Its empty parts move the window. [`title_bar_end`]
-/// draws the rest.
+/// at the start and the sidebar toggle right after them. Its empty parts
+/// move the window. [`title_bar_end`] draws the rest.
 fn title_bar(state: &mut NouraUi, ui: &mut Ui) -> Row {
     let palette = Palette::of(ui.ctx());
     let sidebar_shown = state.app.layout().sidebar_shown;
@@ -218,20 +193,12 @@ fn title_bar(state: &mut NouraUi, ui: &mut Ui) -> Row {
             if let Some(controls) = state.window_controls.clone() {
                 crate::window_controls::show_start(ui, state.window, &controls);
             }
-            let natural = switcher_width(state, ui);
             let places = row_places(
                 row,
                 row.left() + start,
                 zone_end.map(|end| row.left() + end),
-                natural,
             );
-            if sidebar_shown {
-                switcher(state, ui, places.switcher);
-                sidebar_toggle_button(ui, &mut state.app, places.toggle);
-            } else {
-                sidebar_toggle_button(ui, &mut state.app, places.toggle);
-                switcher(state, ui, places.switcher);
-            }
+            sidebar_toggle_button(ui, &mut state.app, places.toggle);
             Row {
                 rect: row,
                 tabs: places.tabs,
@@ -327,8 +294,8 @@ fn trash_dialog(state: &mut NouraUi, ui: &mut Ui) {
     }
 }
 
-/// The resizable sidebar under the title bar row: a plugin page's own
-/// section, then the Files section.
+/// The resizable sidebar under the title bar row: the Search bar, a
+/// plugin page's own section, then the Files section.
 fn sidebar(state: &mut NouraUi, ui: &mut Ui) {
     let palette = Palette::of(ui.ctx());
     let width = state.app.layout().sidebar_width;
@@ -342,6 +309,7 @@ fn sidebar(state: &mut NouraUi, ui: &mut Ui) {
             Frame::new()
                 .inner_margin(margin(crate::theme::spacing(ui.ctx()).inset_row))
                 .show(ui, |ui| {
+                    sidebar_search_bar(ui, &mut state.app);
                     let files = state.app.sidebar_shows_files(&state.plugin_frame);
                     plugin_section(state, ui, files);
                     if files {
@@ -353,6 +321,103 @@ fn sidebar(state: &mut NouraUi, ui: &mut Ui) {
     let shown = panel.response.rect.width().round();
     if shown != width && !ui.input(|input| input.pointer.any_down()) {
         state.app.set_sidebar_width(shown);
+    }
+}
+
+/// The full-width search bar at the top of the sidebar, which opens the
+/// command palette.
+fn sidebar_search_bar(ui: &mut Ui, app: &mut app_core::App) {
+    let shortcut = app
+        .shortcut_of(command_id::COMMAND_PALETTE)
+        .map(|shortcut| crate::keys::shortcut_text(&shortcut, app.platform()));
+    let prev_y = ui.spacing().item_spacing.y;
+    ui.spacing_mut().item_spacing.y = SPACE_0;
+    let (_, rect) = ui.allocate_space(vec2(ui.available_width(), TITLE_BUTTON));
+    ui.add_space(SPACE_8);
+    ui.spacing_mut().item_spacing.y = prev_y;
+
+    let response = ui.interact(rect, Id::unique("sidebar-search"), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Search"));
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_has_popup(egui::accesskit::HasPopup::Dialog);
+        if let Some(shortcut) = &shortcut {
+            node.set_keyboard_shortcut(shortcut.clone());
+        }
+    });
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let palette = Palette::of(ui.ctx());
+        let roles = crate::theme::spacing(ui.ctx());
+        let corner = control_radius();
+        let fill = if response.is_pointer_button_down_on() {
+            common::mix(palette.control_hover, palette.foreground, 0.05)
+        } else if response.hovered() {
+            palette.control_hover
+        } else {
+            palette.control
+        };
+        painter.rect(
+            rect,
+            corner,
+            fill,
+            Stroke::new(HAIRLINE, palette.border),
+            StrokeKind::Inside,
+        );
+        if response.has_focus() && common::focus_visible(ui.ctx()) {
+            common::focus_ring(painter, rect, corner, &palette);
+        }
+        let icon_rect = Rect::from_min_size(
+            pos2(
+                rect.left() + roles.inset_row,
+                rect.center().y - ICON_SMALL / 2.0,
+            ),
+            vec2(ICON_SMALL, ICON_SMALL),
+        );
+        crate::icons::paint(
+            painter,
+            crate::icons::SEARCH,
+            icon_rect,
+            palette.muted_foreground,
+            false,
+        );
+        let label_left = icon_rect.right() + roles.gap_icon;
+        let label = painter.layout_no_wrap(
+            "Search".to_owned(),
+            font(ui.ctx(), SIDEBAR_SIZE, Weight::Regular),
+            palette.muted_foreground,
+        );
+        let label_right = label_left + label.size().x;
+        let clipped = painter.with_clip_rect(rect);
+        clipped.galley(
+            pos2(label_left, rect.center().y - label.size().y / 2.0),
+            label,
+            palette.muted_foreground,
+        );
+        if let Some(shortcut_str) = &shortcut {
+            let shortcut_galley = painter.layout_no_wrap(
+                shortcut_str.clone(),
+                font(ui.ctx(), SUPPORTING_SIZE, Weight::Regular),
+                palette.muted_foreground,
+            );
+            let shortcut_left = rect.right() - roles.inset_row - shortcut_galley.size().x;
+            if shortcut_left >= label_right + roles.gap_inline {
+                clipped.galley(
+                    pos2(
+                        shortcut_left,
+                        rect.center().y - shortcut_galley.size().y / 2.0,
+                    ),
+                    shortcut_galley,
+                    palette.muted_foreground,
+                );
+            }
+        }
+    }
+    if response.clicked() {
+        app.run_command(
+            command_id::COMMAND_PALETTE,
+            CommandSource::Button,
+            Instant::now(),
+        );
     }
 }
 
@@ -465,58 +530,10 @@ fn plugin_section(state: &mut NouraUi, ui: &mut Ui, files: bool) {
     }
 }
 
-/// The workspace's name on one line in the switcher's font, truncated
-/// with an ellipsis to `width` when one is given.
-fn switcher_name(
-    ui: &Ui,
-    name: &str,
-    color: Color32,
-    width: Option<f32>,
-) -> std::sync::Arc<egui::Galley> {
-    let mut job = LayoutJob::single_section(
-        name.to_owned(),
-        TextFormat::simple(font(ui.ctx(), SWITCHER_NAME_SIZE, Weight::Medium), color),
-    );
-    if let Some(width) = width {
-        job.wrap = TextWrapping::truncate_at_width(width.max(0.0));
-    }
-    ui.fonts_mut(|fonts| fonts.layout_job(job))
-}
-
-/// How wide the switcher is with the sidebar hidden: its square, its name
-/// and its chevron, up to [`SWITCHER_MAX_WIDTH`].
-fn switcher_width(state: &NouraUi, ui: &Ui) -> f32 {
-    let Some(workspace) = state.app.workspace() else {
-        return 0.0;
-    };
-    let roles = crate::theme::spacing(ui.ctx());
-    let name = switcher_name(ui, &workspace.name(), Color32::WHITE, None);
-    let width = SPACE_6 // half-step: centers the square on the rail's icons
-        + ICON
-        + roles.gap_icon
-        + name.size().x
-        + SPACE_16
-        + CHEVRON
-        + SPACE_8;
-    width.min(SWITCHER_MAX_WIDTH)
-}
-
-/// Paint the up-and-down chevron centered on `center`.
-fn paint_chevron(painter: &egui::Painter, center: Pos2, color: Color32) {
-    let stroke = Stroke::new(1.3, color);
-    let (half, rise, apart) = (3.0, 2.5, 1.5);
-    for direction in [-1.0, 1.0] {
-        let tip = center + vec2(0.0, direction * (apart + rise));
-        let base = center.y + direction * apart;
-        painter.line_segment([pos2(center.x - half, base), tip], stroke);
-        painter.line_segment([tip, pos2(center.x + half, base)], stroke);
-    }
-}
-
-/// The workspace switcher in `rect`: the workspace's square, its name and
-/// an up-and-down chevron at the end. It opens a menu of recent
-/// workspaces and workspace actions under it.
-fn switcher(state: &mut NouraUi, ui: &mut Ui, rect: Rect) {
+/// The workspace switcher at the foot of the rail: the workspace's mark
+/// centered in a square button. It opens a menu of recent workspaces and
+/// workspace actions beside the rail.
+pub(crate) fn show_switcher(state: &mut NouraUi, ui: &mut Ui) {
     let Some(workspace) = state.app.workspace() else {
         return;
     };
@@ -533,7 +550,7 @@ fn switcher(state: &mut NouraUi, ui: &mut Ui, rect: Rect) {
     let palette = Palette::of(ui.ctx());
     let roles = crate::theme::spacing(ui.ctx());
 
-    // A drag that starts on the switcher doesn't move the window.
+    let rect = ui.allocate_space(vec2(RAIL_ITEM, RAIL_ITEM)).1;
     let trigger = ui.interact(
         rect,
         Id::unique("workspace-switcher"),
@@ -548,7 +565,6 @@ fn switcher(state: &mut NouraUi, ui: &mut Ui, rect: Rect) {
         state.switcher_options = None;
     }
     let mut options_for = state.switcher_options.take();
-    let mut truncated = false;
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         let corner = control_radius();
@@ -557,7 +573,7 @@ fn switcher(state: &mut NouraUi, ui: &mut Ui, rect: Rect) {
             painter.rect_filled(
                 rect,
                 corner,
-                common::mix(palette.sidebar_accent, palette.foreground, 0.05),
+                common::mix(palette.sidebar_accent, palette.foreground, 0.06),
             );
         } else if trigger.hovered() || menu_open {
             painter.rect_filled(rect, corner, palette.sidebar_accent);
@@ -565,38 +581,16 @@ fn switcher(state: &mut NouraUi, ui: &mut Ui, rect: Rect) {
         if trigger.has_focus() && common::focus_visible(ui.ctx()) {
             common::focus_ring(painter, rect, corner, &palette);
         }
-        // The square sits as far in from the switcher's start as from its
-        // top and bottom.
-        let inset = centered(rect.height(), ICON);
-        let square = Rect::from_min_size(
-            pos2(rect.left() + inset, rect.top() + inset),
-            vec2(ICON, ICON),
-        );
+        let square = Rect::from_center_size(rect.center(), vec2(ICON, ICON));
         common::paint_mark(painter, square, &mark);
-        let chevron = Rect::from_center_size(
-            pos2(rect.right() - SPACE_8 - CHEVRON / 2.0, rect.center().y),
-            vec2(CHEVRON, CHEVRON),
-        );
-        paint_chevron(painter, chevron.center(), palette.muted_foreground);
-        let name_left = square.right() + roles.gap_icon;
-        let room = chevron.left() - SPACE_8 - name_left;
-        let galley = switcher_name(ui, &name, palette.foreground, Some(room));
-        truncated = galley.elided;
-        let at = pos2(name_left, rect.center().y - galley.size().y / 2.0);
-        ui.painter()
-            .with_clip_rect(rect)
-            .galley(at, galley, palette.foreground);
     }
-    let trigger = if truncated {
-        trigger.on_hover_text(&name)
-    } else {
-        trigger
-    };
+    let trigger = trigger.on_hover_text(&name);
 
     egui::Popup::menu(&trigger)
         .width(320.0)
         .frame(common::menu_frame(ui.ctx()))
-        .align(egui::RectAlign::BOTTOM_START)
+        .align(egui::RectAlign::RIGHT_END)
+        .align_alternatives(&[egui::RectAlign::RIGHT_END, egui::RectAlign::TOP_START])
         .gap(roles.inset_popover)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {

@@ -355,14 +355,14 @@ fn dragging_a_tab_reorders_the_tabs_and_leaves_the_window_in_place() {
     );
     assert_eq!(tabs(&harness), ["Alpha", "Gamma", "Beta"]);
 
-    let switcher = harness
-        .get_by_role_and_label(Role::Button, "Workspace: Garden")
+    let toggle = harness
+        .get_by_role_and_label(Role::Button, "Hide sidebar")
         .rect();
-    let above_switcher = switcher.center_top() - egui::vec2(0.0, 2.0);
+    let above_sidebar = egui::pos2(toggle.right() + 40.0, toggle.center().y);
     let moved_window = drag(
         &mut harness,
-        above_switcher,
-        above_switcher + egui::vec2(60.0, 0.0),
+        above_sidebar,
+        above_sidebar + egui::vec2(60.0, 0.0),
         |_| {},
     );
     assert!(

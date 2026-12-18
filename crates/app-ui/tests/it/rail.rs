@@ -129,9 +129,10 @@ fn width_is_the_same_everywhere() {
     }
 }
 
-/// Each item, Search and Settings included, is 32 points square, 8 from
-/// each of the rail's edges and 4 from the next. The first starts 8 under
-/// the title bar row, and Settings ends 8 above the window's bottom.
+/// Each item, the workspace switcher and Settings included, is 32 points
+/// square, 8 from each of the rail's edges and 4 from the next. The
+/// first starts 8 under the title bar row, and Settings ends 8 above the
+/// window's bottom.
 #[test]
 fn items_sit_on_the_scale() {
     for platform in [app_core::Platform::MacOs, app_core::Platform::Linux] {
@@ -157,21 +158,31 @@ fn items_sit_on_the_scale() {
         for pair in items.windows(2) {
             assert_eq!(pair[1].top() - pair[0].bottom(), 4.0, "{platform:?}");
         }
-        let search = harness.get_by_role_and_label(Role::Button, "Search").rect();
+        let switcher = harness
+            .get_by_role_and_label(Role::Button, "Workspace: Garden")
+            .rect();
         let settings = harness
             .get_by_role_and_label(Role::Button, "Settings")
             .rect();
         let window = harness.ctx.viewport_rect();
-        for foot in [search, settings] {
+        for foot in [switcher, settings] {
             assert_eq!(foot.size(), egui::vec2(32.0, 32.0), "{platform:?}");
             assert_eq!(foot.left(), 8.0, "{platform:?}");
         }
-        assert_eq!(settings.top() - search.bottom(), 4.0, "{platform:?}");
+        assert_eq!(settings.top() - switcher.bottom(), 4.0, "{platform:?}");
         assert_eq!(window.bottom() - settings.bottom(), 8.0, "{platform:?}");
-        // The sidebar's first row, the Files heading, sits level with the
-        // first item.
+        // The sidebar's top Search bar sits level with the first item,
+        // and the Files header row (32 tall, 28 heading centered in it)
+        // starts 8 below it.
+        let search = harness.get_by_role_and_label(Role::Button, "Search").rect();
+        assert_eq!(search.height(), 32.0, "{platform:?}");
+        assert_eq!(search.center().y, items[0].center().y, "{platform:?}");
         let files = harness.get_by_role_and_label(Role::Button, "Files").rect();
-        assert_eq!(files.center().y, items[0].center().y, "{platform:?}");
+        assert_eq!(
+            files.center().y,
+            search.bottom() + 8.0 + 16.0,
+            "{platform:?}"
+        );
     }
 }
 

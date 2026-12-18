@@ -1,4 +1,4 @@
-//! The workspace switcher in the sidebar, through AccessKit.
+//! The workspace switcher at the foot of the rail, through AccessKit.
 
 use crate::support;
 use egui::accesskit::{HasPopup, Role};

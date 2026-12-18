@@ -1,11 +1,9 @@
 //! The rail: a narrow column of pages, such as Files and the Inbox, with
-//! the Search and Settings buttons at the bottom. A click shows a page,
-//! and you reorder pages by dragging them or with Alt-Up and Alt-Down.
-//! `app-core` owns the pages and their order.
+//! the workspace switcher and Settings buttons at the bottom. A click
+//! shows a page, and you reorder pages by dragging them or with Alt-Up
+//! and Alt-Down. `app-core` owns the pages and their order.
 
-use std::time::Instant;
-
-use app_core::{App, CommandSource, OpenAs, command_id};
+use app_core::{App, OpenAs, command_id};
 use egui::{
     Align, Align2, Color32, DragAndDrop, FontId, Id, Key, Layout, Modifiers, Rect, Sense, Stroke,
     Ui, UiBuilder, WidgetInfo,
@@ -14,6 +12,7 @@ use egui::{
 };
 
 use crate::{
+    NouraUi,
     common::NodeBounds,
     icons, keys,
     platform_metrics::{MAC_WINDOW_BUTTON_FIRST_CENTER, MAC_WINDOW_BUTTON_PITCH},
@@ -131,16 +130,20 @@ fn paint_count(painter: &egui::Painter, rect: Rect, count: u32) {
     painter.galley(badge.center() - galley.size() / 2.0, galley, ink);
 }
 
-pub(crate) fn show(ui: &mut Ui, app: &mut App) {
-    let pages: Vec<(String, String)> = app
+pub(crate) fn show(ui: &mut Ui, state: &mut NouraUi) {
+    let pages: Vec<(String, String)> = state
+        .app
         .rail()
         .iter()
         .map(|page| (page.id.clone(), page.title.clone()))
         .collect();
-    let current = app.current_page().to_owned();
+    let current = state.app.current_page().to_owned();
     // A page's count, such as what waits for you in Orbs, sits on its
     // symbol.
-    let counts: Vec<Option<u32>> = pages.iter().map(|(id, _)| app.rail_count(id)).collect();
+    let counts: Vec<Option<u32>> = pages
+        .iter()
+        .map(|(id, _)| state.app.rail_count(id))
+        .collect();
     let palette = Palette::of(ui.ctx());
     let mut open = None;
     let mut open_side = None;
@@ -311,28 +314,22 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App) {
 
     ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
         ui.add_space(END_INSET);
-        if settings_button(ui, app).clicked() {
-            app.open_settings();
+        if settings_button(ui, &state.app).clicked() {
+            state.app.open_settings();
         }
         ui.add_space(ITEM_GAP);
-        if search_button(ui, app).clicked() {
-            app.run_command(
-                command_id::COMMAND_PALETTE,
-                CommandSource::Button,
-                Instant::now(),
-            );
-        }
+        crate::workspace::show_switcher(state, ui);
     });
 
     if let Some((page_id, how)) = open {
-        app.open_page(&page_id, how);
+        state.app.open_page(&page_id, how);
     }
     if let Some(page_id) = open_side {
-        app.open_page_in_side_panel(&page_id);
+        state.app.open_page_in_side_panel(&page_id);
     }
     match moved {
-        Some((page_id, Move::By(step))) => app.move_page_by(&page_id, step),
-        Some((page_id, Move::To(index))) => app.move_page(&page_id, index),
+        Some((page_id, Move::By(step))) => state.app.move_page_by(&page_id, step),
+        Some((page_id, Move::To(index))) => state.app.move_page(&page_id, index),
         None => {}
     }
 }
@@ -410,18 +407,6 @@ fn foot_button(
         None => label.to_owned(),
     };
     response.on_hover_text(tooltip)
-}
-
-/// The Search button, which opens the command palette.
-fn search_button(ui: &mut Ui, app: &App) -> egui::Response {
-    foot_button(
-        ui,
-        app,
-        Id::unique("rail-search"),
-        "Search",
-        command_id::COMMAND_PALETTE,
-        icons::SEARCH,
-    )
 }
 
 /// The Settings button: a gear.
