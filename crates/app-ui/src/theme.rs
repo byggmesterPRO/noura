@@ -63,12 +63,12 @@ fn hex_rgba(hex: u32, alpha: f32) -> Color32 {
 impl Palette {
     pub fn light() -> Self {
         Self {
-            background: hex_rgb(0xffffff),
+            background: hex_rgb(0xfafafa),
             surface: hex_rgb(0xffffff),
             control: hex_rgb(0xffffff),
             control_hover: hex_rgb(0xf4f4f8),
             foreground: hex_rgb(0x211d1d),
-            popover: hex_rgb(0xffffff),
+            popover: hex_rgb(0xf7f7fa),
             primary: hex_rgb(0x16161a),
             primary_foreground: hex_rgb(0xffffff),
             secondary: hex_rgb(0xffffff),
@@ -92,15 +92,15 @@ impl Palette {
     pub fn dark() -> Self {
         Self {
             background: hex_rgb(0x0b0b0d),
-            surface: hex_rgb(0x121215),
+            surface: hex_rgb(0x16161b),
             control: hex_rgb(0x1c1c21),
             control_hover: hex_rgb(0x24242b),
             foreground: hex_rgb(0xf6f7f4),
-            popover: hex_rgb(0x121215),
+            popover: hex_rgb(0x0f0f13),
             primary: hex_rgb(0xf6f7f4),
             primary_foreground: hex_rgb(0x0b0b0d),
             secondary: hex_rgb(0x1c1c21),
-            muted: hex_rgb(0x18181d),
+            muted: hex_rgb(0x1c1c22),
             muted_foreground: hex_rgb(0xa8a5b5),
             accent: hex_rgb(0x1d1d23),
             brand: hex_rgb(0x9391fe),
@@ -146,6 +146,38 @@ pub fn plugin_color(ctx: &egui::Context, color: app_core::PluginColor) -> Color3
     Color32::from_rgb(red, green, blue)
 }
 
+/// Relative luminance of an opaque sRGB color per WCAG 2.1.
+fn relative_luminance(color: Color32) -> f32 {
+    let linear = |channel: u8| {
+        let srgb = channel as f32 / 255.0;
+        if srgb <= 0.04045 {
+            srgb / 12.92
+        } else {
+            ((srgb + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * linear(color.r()) + 0.7152 * linear(color.g()) + 0.0722 * linear(color.b())
+}
+
+/// Choose dark ink (`#16161a`) or white for higher WCAG contrast on `bg`.
+pub fn contrast_ink(bg: Color32) -> Color32 {
+    const DARK_INK: Color32 = hex_rgb(0x16161a);
+    let bg_l = relative_luminance(bg);
+    let dark_l = relative_luminance(DARK_INK);
+    let dark_ratio = (bg_l.max(dark_l) + 0.05) / (bg_l.min(dark_l) + 0.05);
+    let white_ratio = 1.05 / (bg_l + 0.05);
+    if dark_ratio >= white_ratio {
+        DARK_INK
+    } else {
+        Color32::WHITE
+    }
+}
+
+/// Contrasting ink color for text or icons drawn over [`plugin_color`].
+pub fn plugin_color_ink(ctx: &egui::Context, color: app_core::PluginColor) -> Color32 {
+    contrast_ink(plugin_color(ctx, color))
+}
+
 /// Base radius unit: 10 px.
 const RADIUS: f32 = 10.0;
 
@@ -184,19 +216,37 @@ pub fn pill() -> CornerRadius {
     radius(1.8)
 }
 
-const WINDOW_SHADOW: Shadow = Shadow {
-    offset: [0, 20],
-    blur: 25,
-    spread: 0,
-    color: Color32::from_black_alpha(26),
-};
+/// Outer corner radius for a focus halo painted around a control with `corner`.
+pub fn focus_halo_radius(corner: CornerRadius) -> CornerRadius {
+    CornerRadius {
+        nw: corner.nw.saturating_add(2),
+        ne: corner.ne.saturating_add(2),
+        sw: corner.sw.saturating_add(2),
+        se: corner.se.saturating_add(2),
+    }
+}
 
-const POPUP_SHADOW: Shadow = Shadow {
-    offset: [0, 10],
-    blur: 15,
-    spread: 0,
-    color: Color32::from_black_alpha(26),
-};
+/// Drop shadow for modals and dialogs, stronger in dark mode so elevation reads
+/// against deep backgrounds.
+pub fn modal_shadow(dark: bool) -> Shadow {
+    Shadow {
+        offset: [0, 20],
+        blur: 25,
+        spread: 0,
+        color: Color32::from_black_alpha(if dark { 112 } else { 28 }),
+    }
+}
+
+/// Drop shadow for menus and popovers, stronger in dark mode so elevation reads
+/// against deep backgrounds.
+pub fn popup_shadow(dark: bool) -> Shadow {
+    Shadow {
+        offset: [0, 10],
+        blur: 15,
+        spread: 0,
+        color: Color32::from_black_alpha(if dark { 96 } else { 26 }),
+    }
+}
 
 /// Subtle drop shadow for elevated surfaces in Noura's design system.
 pub fn surface_shadow(dark: bool) -> Shadow {
@@ -229,25 +279,41 @@ pub fn card_frame(ctx: &egui::Context) -> Frame {
         .shadow(surface_shadow(dark))
 }
 
-/// Modal container frame with popover surface, hairline border, and window shadow.
+/// Modal container frame with popover surface, hairline border, and adaptive modal shadow.
 pub fn modal_frame(ctx: &egui::Context) -> Frame {
     let palette = Palette::of(ctx);
+    let dark = ctx.theme() == Theme::Dark;
     Frame::new()
         .fill(palette.popover)
         .stroke(Stroke::new(HAIRLINE, palette.border))
         .corner_radius(modal_radius())
-        .shadow(WINDOW_SHADOW)
+        .shadow(modal_shadow(dark))
 }
 
-/// Popover and menu frame with 4 px padding, hairline border, and popup shadow.
+/// Popover and menu frame with 4 px padding, hairline border, and adaptive popup shadow.
 pub fn popover_frame(ctx: &egui::Context) -> Frame {
     let palette = Palette::of(ctx);
+    let dark = ctx.theme() == Theme::Dark;
     Frame::new()
         .fill(palette.popover)
         .stroke(Stroke::new(HAIRLINE, palette.border))
         .corner_radius(menu_radius())
         .inner_margin(margin(SPACE_4))
-        .shadow(POPUP_SHADOW)
+        .shadow(popup_shadow(dark))
+}
+
+/// Whether animations should be suppressed (`style.animation_time <= 0.0`).
+pub fn prefers_reduced_motion(ctx: &egui::Context) -> bool {
+    ctx.global_style().animation_time <= 0.0
+}
+
+/// Returns `0.0` when reduced motion is enabled, otherwise `seconds`.
+pub fn anim_time(ctx: &egui::Context, seconds: f32) -> f32 {
+    if prefers_reduced_motion(ctx) {
+        0.0
+    } else {
+        seconds
+    }
 }
 
 /// The UI type scale: supporting (12 px), body (14 px) and title (16 px).
@@ -592,8 +658,8 @@ fn style(palette: Palette, mut visuals: Visuals) -> Style {
     // a hairline border and a soft shadow.
     visuals.window_corner_radius = modal_radius();
     visuals.menu_corner_radius = menu_radius();
-    visuals.window_shadow = WINDOW_SHADOW;
-    visuals.popup_shadow = POPUP_SHADOW;
+    visuals.window_shadow = modal_shadow(visuals.dark_mode);
+    visuals.popup_shadow = popup_shadow(visuals.dark_mode);
     visuals.extreme_bg_color = palette.background;
     visuals.faint_bg_color = palette.muted;
     visuals.code_bg_color = palette.muted;
@@ -646,8 +712,10 @@ impl StyleProvider<TextEditStyle> for Fields {
         };
         let frame = &mut style.atom_layout.frame;
         frame.corner_radius = control_radius();
-        // Text sits centered in the field's height.
-        frame.inner_margin = margin_xy(SPACE_12, centered(CONTROL_HEIGHT, ICON));
+        // Text sits centered in the field's height unless a custom margin is set.
+        if frame.inner_margin == Margin::ZERO {
+            frame.inner_margin = margin_xy(SPACE_12, centered(CONTROL_HEIGHT, ICON));
+        }
         if frame.fill != Color32::TRANSPARENT {
             frame.fill = palette.control;
             if args.state == WidgetState::Active {
@@ -659,7 +727,7 @@ impl StyleProvider<TextEditStyle> for Fields {
                     color: palette.brand.gamma_multiply(0.3),
                 };
             } else {
-                frame.stroke = Stroke::new(HAIRLINE, palette.border);
+                frame.stroke = Stroke::new(HAIRLINE, palette.input);
             }
         } else {
             frame.stroke = Stroke::NONE;
@@ -704,10 +772,10 @@ mod tests {
     #[test]
     fn noura_palette_tokens_match_design_system_values() {
         let light = Palette::light();
-        assert_eq!(light.background, hex_rgb(0xffffff));
+        assert_eq!(light.background, hex_rgb(0xfafafa));
         assert_eq!(light.sidebar, hex_rgb(0xf8f8fa));
         assert_eq!(light.surface, hex_rgb(0xffffff));
-        assert_eq!(light.popover, hex_rgb(0xffffff));
+        assert_eq!(light.popover, hex_rgb(0xf7f7fa));
         assert_eq!(light.control, hex_rgb(0xffffff));
         assert_eq!(light.control_hover, hex_rgb(0xf4f4f8));
         assert_eq!(light.foreground, hex_rgb(0x211d1d));
@@ -729,15 +797,15 @@ mod tests {
         let dark = Palette::dark();
         assert_eq!(dark.background, hex_rgb(0x0b0b0d));
         assert_eq!(dark.sidebar, hex_rgb(0x101013));
-        assert_eq!(dark.surface, hex_rgb(0x121215));
-        assert_eq!(dark.popover, hex_rgb(0x121215));
+        assert_eq!(dark.surface, hex_rgb(0x16161b));
+        assert_eq!(dark.popover, hex_rgb(0x0f0f13));
         assert_eq!(dark.control, hex_rgb(0x1c1c21));
         assert_eq!(dark.control_hover, hex_rgb(0x24242b));
         assert_eq!(dark.foreground, hex_rgb(0xf6f7f4));
         assert_eq!(dark.primary, hex_rgb(0xf6f7f4));
         assert_eq!(dark.primary_foreground, hex_rgb(0x0b0b0d));
         assert_eq!(dark.secondary, hex_rgb(0x1c1c21));
-        assert_eq!(dark.muted, hex_rgb(0x18181d));
+        assert_eq!(dark.muted, hex_rgb(0x1c1c22));
         assert_eq!(dark.muted_foreground, hex_rgb(0xa8a5b5));
         assert_eq!(dark.accent, hex_rgb(0x1d1d23));
         assert_eq!(dark.sidebar_accent, hex_rgb(0x1c1c22));
@@ -802,17 +870,23 @@ mod tests {
         assert_eq!(light_modal.fill, light.popover);
         assert_eq!(light_modal.corner_radius, modal_radius());
         assert_eq!(light_modal.stroke, Stroke::new(HAIRLINE, light.border));
+        assert_eq!(light_modal.shadow, modal_shadow(false));
 
         let light_popover = popover_frame(&ctx);
         assert_eq!(light_popover.fill, light.popover);
         assert_eq!(light_popover.corner_radius, menu_radius());
         assert_eq!(light_popover.inner_margin, margin(SPACE_4));
+        assert_eq!(light_popover.shadow, popup_shadow(false));
 
         ctx.set_theme(Theme::Dark);
         let dark = Palette::dark();
         let dark_card = card_frame(&ctx);
         assert_eq!(dark_card.fill, dark.surface);
         assert_eq!(dark_card.shadow, surface_shadow(true));
+        assert_eq!(modal_frame(&ctx).shadow, modal_shadow(true));
+        assert_eq!(popover_frame(&ctx).shadow, popup_shadow(true));
+        assert!(modal_shadow(true).color.a() > modal_shadow(false).color.a());
+        assert!(popup_shadow(true).color.a() > popup_shadow(false).color.a());
 
         let mut menu = Style::default();
         menu_style(&mut menu);
@@ -822,5 +896,103 @@ mod tests {
         );
         assert_eq!(tracking(BODY_SIZE), 0.0);
         assert!(tracking(LARGE_TITLE_SIZE) < 0.0);
+    }
+
+    #[test]
+    fn contrast_ink_and_plugin_color_ink_pick_higher_contrast() {
+        let dark_ink = hex_rgb(0x16161a);
+        assert_eq!(contrast_ink(Color32::BLACK), Color32::WHITE);
+        assert_eq!(contrast_ink(Color32::WHITE), dark_ink);
+        assert_eq!(contrast_ink(Palette::light().brand), Color32::WHITE);
+
+        let ctx = egui::Context::default();
+        for theme in [Theme::Light, Theme::Dark] {
+            ctx.set_theme(theme);
+            for color in [
+                app_core::PluginColor::Yellow,
+                app_core::PluginColor::Orange,
+                app_core::PluginColor::Green,
+            ] {
+                assert_eq!(plugin_color_ink(&ctx, color), dark_ink);
+            }
+            for color in [
+                app_core::PluginColor::Red,
+                app_core::PluginColor::Orange,
+                app_core::PluginColor::Yellow,
+                app_core::PluginColor::Green,
+                app_core::PluginColor::Blue,
+                app_core::PluginColor::Purple,
+                app_core::PluginColor::Brown,
+                app_core::PluginColor::Gray,
+            ] {
+                let bg = plugin_color(&ctx, color);
+                let chosen = plugin_color_ink(&ctx, color);
+                let bg_l = relative_luminance(bg);
+                let chosen_l = relative_luminance(chosen);
+                let other = if chosen == Color32::WHITE {
+                    dark_ink
+                } else {
+                    Color32::WHITE
+                };
+                let other_l = relative_luminance(other);
+                let chosen_ratio = (bg_l.max(chosen_l) + 0.05) / (bg_l.min(chosen_l) + 0.05);
+                let other_ratio = (bg_l.max(other_l) + 0.05) / (bg_l.min(other_l) + 0.05);
+                assert!(chosen_ratio >= other_ratio, "{theme:?} {color:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn reduced_motion_and_focus_halo_radius_helpers() {
+        let ctx = egui::Context::default();
+        install(&ctx);
+        assert!(!prefers_reduced_motion(&ctx));
+        assert_eq!(anim_time(&ctx, 0.2), 0.2);
+
+        ctx.all_styles_mut(|style| style.animation_time = 0.0);
+        assert!(prefers_reduced_motion(&ctx));
+        assert_eq!(anim_time(&ctx, 0.2), 0.0);
+
+        assert_eq!(focus_halo_radius(control_radius()), CornerRadius::same(10));
+        assert_eq!(
+            focus_halo_radius(CornerRadius {
+                nw: 0,
+                ne: 6,
+                sw: 18,
+                se: 255,
+            }),
+            CornerRadius {
+                nw: 2,
+                ne: 8,
+                sw: 20,
+                se: 255,
+            }
+        );
+    }
+
+    #[test]
+    fn fields_use_input_border_and_preserve_nonzero_margin() {
+        let ctx = egui::Context::default();
+        install(&ctx);
+        for (theme, palette) in [
+            (Theme::Light, Palette::light()),
+            (Theme::Dark, Palette::dark()),
+        ] {
+            ctx.set_theme(theme);
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                let classes = egui::class::Classes::default();
+                let resolved: TextEditStyle =
+                    ui.widget_style(egui::Id::unique("field-test"), &classes);
+                assert_eq!(
+                    resolved.atom_layout.frame.stroke,
+                    Stroke::new(HAIRLINE, palette.input)
+                );
+                assert_eq!(
+                    resolved.atom_layout.frame.inner_margin,
+                    Margin::symmetric(11, 5)
+                );
+            });
+            output.textures_delta.clear();
+        }
     }
 }

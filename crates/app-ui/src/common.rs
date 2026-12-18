@@ -9,7 +9,7 @@ use egui::{
 };
 
 use crate::theme::{
-    HAIRLINE, SPACE_0, SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_48,
+    HAIRLINE, SPACE_0, SPACE_2, SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_48,
     card_radius, control_radius, control_sm_radius, margin, margin_xy, surface_shadow,
 };
 use crate::{
@@ -155,9 +155,9 @@ pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
     let palette = Palette::of(ui.ctx());
     // A problem interrupts a screen reader; a finished action waits its
     // turn.
-    let (role, icon) = match notice.kind {
-        NoticeKind::Problem => (Role::Alert, icons::FAILED),
-        NoticeKind::Done => (Role::Status, icons::DONE),
+    let (role, icon, icon_color) = match notice.kind {
+        NoticeKind::Problem => (Role::Alert, icons::FAILED, palette.destructive),
+        NoticeKind::Done => (Role::Status, icons::DONE, palette.foreground),
     };
     let shown = egui::Area::new(Id::unique("notice"))
         .order(egui::Order::Foreground)
@@ -171,7 +171,7 @@ pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
                         ui.spacing_mut().item_spacing.x = crate::theme::spacing(ui.ctx()).gap_icon;
                         let (rect, _) = ui.allocate_exact_size(vec2(16.0, 20.0), Sense::hover());
                         let square = egui::Rect::from_center_size(rect.center(), vec2(16.0, 16.0));
-                        icons::paint(ui.painter(), icon, square, palette.foreground, false);
+                        icons::paint(ui.painter(), icon, square, icon_color, false);
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y =
                                 crate::theme::spacing(ui.ctx()).gap_tight;
@@ -183,7 +183,9 @@ pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
                             if !notice.message.is_empty() {
                                 ui.add(
                                     egui::Label::new(
-                                        RichText::new(&notice.message).size(SUPPORTING_SIZE),
+                                        RichText::new(&notice.message)
+                                            .size(SUPPORTING_SIZE)
+                                            .color(palette.muted_foreground),
                                     )
                                     .wrap(),
                                 );
@@ -506,9 +508,6 @@ impl<'a> Btn<'a> {
         }
         let painter = ui.painter();
         let paint_rect = if pressed { rect.shrink(0.5) } else { rect };
-        if response.has_focus() {
-            focus_ring(painter, paint_rect, corner, &palette);
-        }
         painter.rect(
             paint_rect,
             corner,
@@ -516,6 +515,9 @@ impl<'a> Btn<'a> {
             stroke.unwrap_or(Stroke::NONE),
             egui::StrokeKind::Inside,
         );
+        if response.has_focus() {
+            focus_ring(painter, paint_rect, corner, &palette);
+        }
         let mut x = if self.icon_only {
             rect.center().x - icon_size / 2.0
         } else if self.icon.is_some() {
@@ -579,7 +581,7 @@ pub(crate) fn focus_ring(
     }
     painter.rect_stroke(
         rect.expand(1.5),
-        corner,
+        crate::theme::focus_halo_radius(corner),
         Stroke::new(3.0, palette.ring.gamma_multiply(0.3)),
         egui::StrokeKind::Middle,
     );
@@ -591,12 +593,47 @@ pub(crate) fn focus_ring(
     );
 }
 
-/// `a` with `amount` of `b` mixed in.
+/// `a` with `amount` of `b` mixed in, interpolating unpremultiplied channels
+/// and alpha so translucent colors stay valid premultiplied sRGB.
 pub(crate) fn mix(a: Color32, b: Color32, amount: f32) -> Color32 {
-    let [ar, ag, ab, aa] = a.to_array();
-    let [br, bg, bb, _] = b.to_array();
-    let blend = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * amount).round() as u8;
-    Color32::from_rgba_premultiplied(blend(ar, br), blend(ag, bg), blend(ab, bb), aa)
+    let t = amount.clamp(0.0, 1.0);
+    let unpremul = |c: Color32| {
+        let [r, g, b, a] = c.to_array();
+        if a == 0 {
+            None
+        } else {
+            let af = a as f32;
+            Some([
+                (r as f32 / af).clamp(0.0, 1.0),
+                (g as f32 / af).clamp(0.0, 1.0),
+                (b as f32 / af).clamp(0.0, 1.0),
+                af / 255.0,
+            ])
+        }
+    };
+    let (Some([ar, ag, ab, aa]), Some([br, bg, bb, ba])) = (unpremul(a), unpremul(b)) else {
+        return match (unpremul(a), unpremul(b)) {
+            (Some([ar, ag, ab, aa]), None) => {
+                let oa = aa * (1.0 - t);
+                let alpha = (oa * 255.0).round().clamp(0.0, 255.0) as u8;
+                let ch = |v: f32| ((v * oa * 255.0).round().clamp(0.0, 255.0) as u8).min(alpha);
+                Color32::from_rgba_premultiplied(ch(ar), ch(ag), ch(ab), alpha)
+            }
+            (None, Some([br, bg, bb, ba])) => {
+                let oa = ba * t;
+                let alpha = (oa * 255.0).round().clamp(0.0, 255.0) as u8;
+                let ch = |v: f32| ((v * oa * 255.0).round().clamp(0.0, 255.0) as u8).min(alpha);
+                Color32::from_rgba_premultiplied(ch(br), ch(bg), ch(bb), alpha)
+            }
+            _ => Color32::TRANSPARENT,
+        };
+    };
+    let lerp = |x: f32, y: f32| x + (y - x) * t;
+    let oa = lerp(aa, ba);
+    let alpha = (oa * 255.0).round().clamp(0.0, 255.0) as u8;
+    let channel =
+        |x: f32, y: f32| ((lerp(x, y) * oa * 255.0).round().clamp(0.0, 255.0) as u8).min(alpha);
+    Color32::from_rgba_premultiplied(channel(ar, br), channel(ag, bg), channel(ab, bb), alpha)
 }
 
 /// A 32 by 20 toggle switch with a sliding white thumb. It reads as a
@@ -618,10 +655,20 @@ pub(crate) fn switch(ui: &mut Ui, on: &mut bool, label: &str, enabled: bool) -> 
     let checked = *on;
     response.widget_info(|| WidgetInfo::selected(Role::Switch, enabled, checked, label));
     if ui.is_rect_visible(rect) {
-        let how_on = ui.ctx().animate_bool_responsive(response.id, checked);
+        let pressed = enabled && response.is_pointer_button_down_on();
+        let how_on = if crate::theme::prefers_reduced_motion(ui.ctx()) {
+            f32::from(checked)
+        } else {
+            ui.ctx().animate_bool_responsive(response.id, checked)
+        };
         let painter = ui.painter();
         let off_track = if dark { palette.control } else { palette.muted };
-        let track = mix(off_track, palette.brand, how_on);
+        let base_track = mix(off_track, palette.brand, how_on);
+        let track = if pressed {
+            mix(base_track, palette.foreground, 0.08)
+        } else {
+            base_track
+        };
         let fade = |color: Color32| {
             if enabled {
                 color
@@ -629,26 +676,31 @@ pub(crate) fn switch(ui: &mut Ui, on: &mut bool, label: &str, enabled: bool) -> 
                 color.gamma_multiply(0.5)
             }
         };
+        let paint_rect = if pressed { rect.shrink(0.5) } else { rect };
         let track_stroke = Stroke::new(HAIRLINE, fade(palette.border.gamma_multiply(1.0 - how_on)));
-        if response.has_focus() {
-            focus_ring(painter, rect, pill(), &palette);
-        }
         painter.rect(
-            rect,
+            paint_rect,
             pill(),
             fade(track),
             track_stroke,
             egui::StrokeKind::Inside,
         );
-        let inner = rect.shrink(2.0);
-        let x = egui::lerp(inner.left() + 8.0..=inner.right() - 8.0, how_on);
+        if response.has_focus() {
+            focus_ring(painter, paint_rect, pill(), &palette);
+        }
+        let inner = paint_rect.shrink(2.0);
+        let thumb_radius = if pressed { 7.5 } else { 8.0 };
+        let x = egui::lerp(
+            inner.left() + thumb_radius..=inner.right() - thumb_radius,
+            how_on,
+        );
         let center = egui::pos2(x, inner.center().y);
         painter.circle_filled(
             center + vec2(0.0, 1.0),
-            8.0,
+            thumb_radius,
             fade(Color32::from_black_alpha(if dark { 64 } else { 28 })),
         );
-        painter.circle_filled(center, 8.0, fade(Color32::WHITE));
+        painter.circle_filled(center, thumb_radius, fade(Color32::WHITE));
     }
     response
 }
@@ -678,23 +730,107 @@ pub(crate) fn segmented_with_icons<T: Clone + PartialEq>(
     segmented_responses(ui, options, chosen).0
 }
 
+fn segmented_option_width(ui: &Ui, font: &egui::FontId, label: &str, has_icon: bool) -> f32 {
+    let text = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font.clone(), Color32::PLACEHOLDER)
+        .size()
+        .x;
+    let icon_width = if has_icon {
+        crate::theme::ICON_SMALL + SPACE_4
+    } else {
+        0.0
+    };
+    (text + icon_width + 2.0 * SPACE_8).max(crate::theme::ROW_HEIGHT)
+}
+
 /// How wide [`segmented_toggles`] draws `options`, so a row can leave it
 /// room.
 pub(crate) fn segmented_toggles_width<T>(ui: &Ui, options: &[(T, &str, Option<Icon>)]) -> f32 {
+    if options.is_empty() {
+        return 0.0;
+    }
     let font = font(ui.ctx(), BODY_SIZE, Weight::Medium);
+    let track_pad = SPACE_2; // half-step: concentric inset between 8 px track and 6 px thumb
     options
         .iter()
-        .map(|(_, label, icon)| {
-            let text = ui
-                .painter()
-                .layout_no_wrap((*label).to_owned(), font.clone(), Color32::PLACEHOLDER)
-                .size()
-                .x;
-            let icon_width = if icon.is_some() { 20.0 } else { 0.0 };
-            (text + icon_width + 16.0).max(28.0) - 1.0
-        })
+        .map(|(_, label, icon)| segmented_option_width(ui, &font, label, icon.is_some()))
         .sum::<f32>()
-        + 1.0
+        + 2.0 * track_pad
+}
+
+fn paint_segmented_track(painter: &egui::Painter, rect: Rect, palette: &Palette) {
+    painter.rect(
+        rect,
+        control_radius(),
+        palette.muted,
+        Stroke::new(HAIRLINE, palette.border),
+        egui::StrokeKind::Inside,
+    );
+}
+
+fn paint_segmented_option(
+    ui: &Ui,
+    response: &Response,
+    selected: bool,
+    icon: Option<Icon>,
+    galley: std::sync::Arc<egui::Galley>,
+    palette: &Palette,
+) {
+    let painter = ui.painter();
+    let rect = response.rect;
+    let enabled = ui.is_enabled();
+    let dark = ui.visuals().dark_mode;
+    let pressed = enabled && response.is_pointer_button_down_on();
+    let hovered = enabled && response.hovered();
+    let thumb_rect = if pressed { rect.shrink(0.5) } else { rect };
+    let thumb_corner = control_sm_radius();
+    if selected {
+        painter.add(surface_shadow(dark).as_shape(thumb_rect, thumb_corner));
+        let fill = if pressed {
+            mix(palette.surface, palette.foreground, 0.05)
+        } else {
+            palette.surface
+        };
+        painter.rect_filled(thumb_rect, thumb_corner, fill);
+    } else if pressed {
+        painter.rect_filled(
+            thumb_rect,
+            thumb_corner,
+            mix(palette.accent, palette.foreground, 0.05),
+        );
+    } else if hovered {
+        painter.rect_filled(thumb_rect, thumb_corner, palette.accent);
+    }
+    if response.has_focus() {
+        focus_ring(painter, thumb_rect, thumb_corner, palette);
+    }
+    let icon_width = if icon.is_some() {
+        crate::theme::ICON_SMALL + SPACE_4
+    } else {
+        0.0
+    };
+    let ink = if selected || hovered || pressed {
+        palette.foreground
+    } else {
+        palette.muted_foreground
+    };
+    let ink = if enabled {
+        ink
+    } else {
+        ink.gamma_multiply(0.5)
+    };
+    let mut x = rect.center().x - (galley.size().x + icon_width) / 2.0;
+    if let Some(icon) = icon {
+        let square = egui::Rect::from_min_size(
+            egui::pos2(x, rect.center().y - crate::theme::ICON_SMALL / 2.0),
+            vec2(crate::theme::ICON_SMALL, crate::theme::ICON_SMALL),
+        );
+        icons::paint(painter, icon, square, ink, false);
+        x += icon_width;
+    }
+    let y = rect.center().y - galley.size().y / 2.0;
+    painter.galley(egui::pos2(x, y), galley, ink);
 }
 
 /// [`segmented_with_icons`], with each option's response, so a caller can
@@ -704,71 +840,51 @@ pub(crate) fn segmented_responses<T: Clone + PartialEq>(
     options: &[(T, &str, Option<Icon>)],
     chosen: &mut T,
 ) -> (bool, Vec<Response>) {
+    if options.is_empty() {
+        return (false, Vec::new());
+    }
     let mut responses = Vec::with_capacity(options.len());
     let palette = Palette::of(ui.ctx());
+    let enabled = ui.is_enabled();
     let font = font(ui.ctx(), BODY_SIZE, Weight::Medium);
     let mut picked = None;
-    let last = options.len().saturating_sub(1);
-    // Measure first, so the row lays out left to right even inside a
-    // right-to-left layout, such as a heading's end.
+    let track_pad = SPACE_2; // half-step: concentric inset between 8 px track and 6 px thumb
+    let height = crate::theme::ROW_HEIGHT;
+    let option_height = height - 2.0 * track_pad;
     let width = segmented_toggles_width(ui, options);
+    let (track_rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    if ui.is_rect_visible(track_rect) {
+        paint_segmented_track(ui.painter(), track_rect, &palette);
+    }
     let layout = egui::Layout::left_to_right(egui::Align::Center);
-    ui.allocate_ui_with_layout(vec2(width, 28.0), layout, |ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        for (index, (value, label, icon)) in options.iter().enumerate() {
-            let selected = *chosen == *value;
-            let galley = ui.painter().layout_no_wrap(
-                (*label).to_owned(),
-                font.clone(),
-                Color32::PLACEHOLDER,
-            );
-            let icon_width = if icon.is_some() { 16.0 + 4.0 } else { 0.0 };
-            let size = vec2((galley.size().x + icon_width + 16.0).max(28.0), 28.0);
-            let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-            response.widget_info(|| {
-                WidgetInfo::selected(Role::RadioButton, ui.is_enabled(), selected, *label)
-            });
-            if ui.is_rect_visible(rect) {
-                let painter = ui.painter();
-                let round = 14;
-                let corner = egui::CornerRadius {
-                    nw: if index == 0 { round } else { 0 },
-                    sw: if index == 0 { round } else { 0 },
-                    ne: if index == last { round } else { 0 },
-                    se: if index == last { round } else { 0 },
-                };
-                if selected || response.hovered() {
-                    painter.rect_filled(rect, corner, palette.muted);
-                }
-                // Neighbours share a border: each draws its own left
-                // edge, and the last one also its right.
-                let stroke = Stroke::new(1.0, palette.input);
-                painter.rect_stroke(rect, corner, stroke, egui::StrokeKind::Inside);
-                if response.has_focus() {
-                    focus_ring(painter, rect, corner, &palette);
-                }
-                let mut x = rect.center().x - (galley.size().x + icon_width) / 2.0;
-                if let Some(icon) = icon {
-                    let square = egui::Rect::from_min_size(
-                        egui::pos2(x, rect.center().y - 8.0),
-                        vec2(16.0, 16.0),
-                    );
-                    icons::paint(painter, *icon, square, palette.foreground, false);
-                    x += icon_width;
-                }
-                let y = rect.center().y - galley.size().y / 2.0;
-                painter.galley(egui::pos2(x, y), galley, palette.foreground);
-            }
-            if response.clicked() && !selected {
-                picked = Some(value.clone());
-            }
-            responses.push(response);
-            if index != last {
-                // Overlap the next border with this one.
-                ui.add_space(-HAIRLINE);
-            }
+    let mut inner = ui.new_child(
+        UiBuilder::new()
+            .max_rect(track_rect.shrink(track_pad))
+            .layout(layout),
+    );
+    inner.spacing_mut().item_spacing.x = SPACE_0;
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    for (value, label, icon) in options {
+        let selected = *chosen == *value;
+        let galley =
+            inner
+                .painter()
+                .layout_no_wrap((*label).to_owned(), font.clone(), Color32::PLACEHOLDER);
+        let option_width = segmented_option_width(&inner, &font, label, icon.is_some());
+        let (rect, response) = inner.allocate_exact_size(vec2(option_width, option_height), sense);
+        response.widget_info(|| WidgetInfo::selected(Role::RadioButton, enabled, selected, *label));
+        if inner.is_rect_visible(rect) {
+            paint_segmented_option(&inner, &response, selected, *icon, galley, &palette);
         }
-    });
+        if response.clicked() && !selected {
+            picked = Some(value.clone());
+        }
+        responses.push(response);
+    }
     let changed = match picked {
         Some(value) => {
             *chosen = value;
@@ -779,76 +895,61 @@ pub(crate) fn segmented_responses<T: Clone + PartialEq>(
     (changed, responses)
 }
 
-/// A joined group of toggle buttons, one per option, each staying filled
-/// while it is on: the segmented control's shape for independent filters.
-/// Each reads as a toggle button named for its label. Returns whether any
-/// flipped.
+/// A recessed track of toggle buttons, one per option, each showing an
+/// elevated thumb while it is on: the segmented control's shape for
+/// independent filters. Each reads as a toggle button named for its label.
+/// Returns whether any flipped.
 pub(crate) fn segmented_toggles<T: Clone + PartialEq>(
     ui: &mut Ui,
     options: &[(T, &str, Option<Icon>)],
     on: &mut [bool],
 ) -> bool {
+    if options.is_empty() {
+        return false;
+    }
     let palette = Palette::of(ui.ctx());
+    let enabled = ui.is_enabled();
     let font = font(ui.ctx(), BODY_SIZE, Weight::Medium);
+    let track_pad = SPACE_2; // half-step: concentric inset between 8 px track and 6 px thumb
+    let height = crate::theme::ROW_HEIGHT;
+    let option_height = height - 2.0 * track_pad;
     let width = segmented_toggles_width(ui, options);
+    let (track_rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    if ui.is_rect_visible(track_rect) {
+        paint_segmented_track(ui.painter(), track_rect, &palette);
+    }
     let layout = egui::Layout::left_to_right(egui::Align::Center);
+    let mut inner = ui.new_child(
+        UiBuilder::new()
+            .max_rect(track_rect.shrink(track_pad))
+            .layout(layout),
+    );
+    inner.spacing_mut().item_spacing.x = SPACE_0;
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
     let mut changed = false;
-    ui.allocate_ui_with_layout(vec2(width, 28.0), layout, |ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        let last = options.len().saturating_sub(1);
-        for (index, (_, label, icon)) in options.iter().enumerate() {
-            let selected = on.get(index).copied().unwrap_or(false);
-            let galley = ui.painter().layout_no_wrap(
-                (*label).to_owned(),
-                font.clone(),
-                Color32::PLACEHOLDER,
-            );
-            let icon_width = if icon.is_some() { 16.0 + 4.0 } else { 0.0 };
-            let size = vec2((galley.size().x + icon_width + 16.0).max(28.0), 28.0);
-            let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-            response.widget_info(|| {
-                WidgetInfo::selected(Role::Button, ui.is_enabled(), selected, *label)
-            });
-            if ui.is_rect_visible(rect) {
-                let painter = ui.painter();
-                let round = 14;
-                let corner = egui::CornerRadius {
-                    nw: if index == 0 { round } else { 0 },
-                    sw: if index == 0 { round } else { 0 },
-                    ne: if index == last { round } else { 0 },
-                    se: if index == last { round } else { 0 },
-                };
-                if selected || response.hovered() {
-                    painter.rect_filled(rect, corner, palette.muted);
-                }
-                let stroke = Stroke::new(1.0, palette.input);
-                painter.rect_stroke(rect, corner, stroke, egui::StrokeKind::Inside);
-                if response.has_focus() {
-                    focus_ring(painter, rect, corner, &palette);
-                }
-                let mut x = rect.center().x - (galley.size().x + icon_width) / 2.0;
-                if let Some(icon) = icon {
-                    let square = egui::Rect::from_min_size(
-                        egui::pos2(x, rect.center().y - 8.0),
-                        vec2(16.0, 16.0),
-                    );
-                    icons::paint(painter, *icon, square, palette.foreground, false);
-                    x += icon_width;
-                }
-                let y = rect.center().y - galley.size().y / 2.0;
-                painter.galley(egui::pos2(x, y), galley, palette.foreground);
-            }
-            if response.clicked()
-                && let Some(state) = on.get_mut(index)
-            {
-                *state = !selected;
-                changed = true;
-            }
-            if index != last {
-                ui.add_space(-HAIRLINE);
-            }
+    for (index, (_, label, icon)) in options.iter().enumerate() {
+        let selected = on.get(index).copied().unwrap_or(false);
+        let galley =
+            inner
+                .painter()
+                .layout_no_wrap((*label).to_owned(), font.clone(), Color32::PLACEHOLDER);
+        let option_width = segmented_option_width(&inner, &font, label, icon.is_some());
+        let (rect, response) = inner.allocate_exact_size(vec2(option_width, option_height), sense);
+        response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, selected, *label));
+        if inner.is_rect_visible(rect) {
+            paint_segmented_option(&inner, &response, selected, *icon, galley, &palette);
         }
-    });
+        if response.clicked()
+            && let Some(state) = on.get_mut(index)
+        {
+            *state = !selected;
+            changed = true;
+        }
+    }
     changed
 }
 
@@ -892,7 +993,13 @@ pub(crate) fn empty_state_with(
         ui.spacing_mut().item_spacing.y = SPACE_8;
         if let Some(icon) = icon {
             let (rect, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
-            ui.painter().rect_filled(rect, radius(1.4), palette.muted);
+            ui.painter().rect(
+                rect,
+                card_radius(),
+                palette.surface,
+                Stroke::new(HAIRLINE, palette.border),
+                egui::StrokeKind::Inside,
+            );
             let square = egui::Rect::from_center_size(rect.center(), vec2(20.0, 20.0));
             icons::paint(ui.painter(), icon, square, palette.foreground, false);
             ui.add_space(SPACE_8);
@@ -932,20 +1039,25 @@ pub(crate) fn link_item(ui: &mut Ui, title: &str, url: &str) -> Response {
     response.widget_info(|| WidgetInfo::labeled(Role::Link, true, title));
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        let fill = if response.hovered() {
+        let corner = control_radius();
+        let pressed = response.is_pointer_button_down_on();
+        let fill = if pressed {
+            mix(palette.accent, palette.foreground, 0.05)
+        } else if response.hovered() {
             palette.muted
         } else {
             Color32::TRANSPARENT
         };
+        let paint_rect = if pressed { rect.shrink(0.5) } else { rect };
         painter.rect(
-            rect,
-            pill(),
+            paint_rect,
+            corner,
             fill,
-            Stroke::new(1.0, palette.border),
+            Stroke::new(HAIRLINE, palette.border),
             egui::StrokeKind::Inside,
         );
         if response.has_focus() {
-            focus_ring(painter, rect, pill(), &palette);
+            focus_ring(painter, paint_rect, corner, &palette);
         }
         let galley = painter.layout_no_wrap(title.to_owned(), font, palette.foreground);
         painter.galley(
@@ -968,25 +1080,14 @@ pub(crate) fn link_item(ui: &mut Ui, title: &str, url: &str) -> Response {
     response.on_hover_text(url)
 }
 
-/// A calm rounded Settings card: subtle surface fill with a hairline border
-/// and 16 px inner padding.
+/// A calm rounded Settings card: elevated surface fill with a hairline border,
+/// subtle shadow, and 16 px inner padding.
 pub(crate) fn settings_card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    let palette = Palette::of(ui.ctx());
-    let fill = if ui.visuals().dark_mode {
-        palette.muted.gamma_multiply(0.35)
-    } else {
-        palette.sidebar
-    };
-    Frame::new()
-        .fill(fill)
-        .stroke(Stroke::new(1.0, palette.border))
-        .corner_radius(radius(1.2))
-        .inner_margin(margin(SPACE_16))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = SPACE_12;
-            add(ui);
-        });
+    crate::theme::card_frame(ui.ctx()).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = SPACE_12;
+        add(ui);
+    });
 }
 
 /// An elevated surface card with zero inner margin so row lists with
@@ -1004,12 +1105,75 @@ pub(crate) fn section_card(ctx: &egui::Context) -> Frame {
 
 /// A subtle inline callout frame with soft brand tint and a hairline border.
 pub(crate) fn callout_frame(ctx: &egui::Context) -> Frame {
+    status_callout(ctx, false)
+}
+
+/// A semantic inline callout frame: destructive or soft brand tint, a
+/// matching hairline border, 6 px corners, and 12 by 8 px padding.
+pub(crate) fn status_callout(ctx: &egui::Context, destructive: bool) -> Frame {
     let palette = Palette::of(ctx);
+    let dark = ctx.theme() == egui::Theme::Dark;
+    let (fill, border) = if destructive {
+        (
+            palette
+                .destructive
+                .gamma_multiply(if dark { 0.14 } else { 0.08 }),
+            palette
+                .destructive
+                .gamma_multiply(if dark { 0.36 } else { 0.24 }),
+        )
+    } else {
+        (palette.brand_soft, palette.border)
+    };
     Frame::new()
-        .fill(palette.brand_soft)
-        .stroke(Stroke::new(HAIRLINE, palette.border))
+        .fill(fill)
+        .stroke(Stroke::new(HAIRLINE, border))
         .corner_radius(control_sm_radius())
         .inner_margin(margin_xy(SPACE_12, SPACE_8))
+}
+
+/// Paint a rotating circular arc spinner inside `rect`, holding a static arc
+/// when reduced motion is enabled and requesting repaints only while animating.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "shared helper for screen loading states")
+)]
+pub(crate) fn paint_spinner(ui: &mut Ui, rect: Rect, color: Color32) {
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    let radius = rect.width().min(rect.height()) * 0.5 - 1.5;
+    if radius <= 0.0 {
+        return;
+    }
+    let stroke_width = (rect.width().min(rect.height()) * 0.1).clamp(1.5, 2.5);
+    let center = rect.center();
+    ui.painter().circle_stroke(
+        center,
+        radius,
+        Stroke::new(stroke_width, color.gamma_multiply(0.2)),
+    );
+    let reduced = crate::theme::prefers_reduced_motion(ui.ctx());
+    let start_angle = if reduced {
+        -std::f32::consts::FRAC_PI_2
+    } else {
+        ui.ctx().request_repaint();
+        let time = ui.input(|input| input.time) as f32;
+        (time * 4.5) % std::f32::consts::TAU
+    };
+    let sweep = std::f32::consts::PI * 1.45;
+    let segments = 24;
+    let points: Vec<egui::Pos2> = (0..=segments)
+        .map(|i| {
+            let angle = start_angle + sweep * (i as f32 / segments as f32);
+            egui::pos2(
+                center.x + radius * angle.cos(),
+                center.y + radius * angle.sin(),
+            )
+        })
+        .collect();
+    ui.painter()
+        .add(egui::Shape::line(points, Stroke::new(stroke_width, color)));
 }
 
 /// A titled group of controls in a Settings section: its 14 px medium label
@@ -1026,27 +1190,9 @@ pub(crate) fn settings_group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)
     ui.add_space(SPACE_24);
 }
 
-/// The legacy menu's frame: a rounded popover with a hairline ring and a
-/// soft shadow, 4 px around its items.
+/// A menu's frame: Noura's popover container with 4 px around its items.
 pub(crate) fn menu_frame(ctx: &egui::Context) -> Frame {
-    let palette = Palette::of(ctx);
-    let dark = ctx.theme() == egui::Theme::Dark;
-    Frame::new()
-        .fill(palette.popover)
-        .corner_radius(pill())
-        .inner_margin(margin(SPACE_4))
-        .stroke(Stroke::new(
-            1.0,
-            palette
-                .foreground
-                .gamma_multiply(if dark { 0.1 } else { 0.05 }),
-        ))
-        .shadow(egui::Shadow {
-            offset: [0, 10],
-            blur: 15,
-            spread: 0,
-            color: Color32::from_black_alpha(26),
-        })
+    crate::theme::popover_frame(ctx)
 }
 
 /// What a menu item shows before its text.
@@ -1175,8 +1321,16 @@ fn menu_row(
     }
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        if enabled && (response.hovered() || response.has_focus()) {
-            painter.rect_filled(rect, radius(1.4), palette.accent);
+        if enabled {
+            if response.is_pointer_button_down_on() {
+                painter.rect_filled(
+                    rect,
+                    control_radius(),
+                    mix(palette.accent, palette.foreground, 0.05),
+                );
+            } else if response.hovered() || response.has_focus() {
+                painter.rect_filled(rect, control_radius(), palette.accent);
+            }
         }
         let fade = |color: Color32| {
             if enabled {
@@ -1255,9 +1409,9 @@ fn menu_row(
     (response, action)
 }
 
-/// Paint a workspace's square in `rect`: its initial in white on its
-/// color, with corners half the theme's radius, and the initial at about
-/// half the square's side.
+/// Paint a workspace's square in `rect`: its initial in contrasting ink on its
+/// color, with corners half the theme's radius, and the initial at about half
+/// the square's side.
 pub(crate) fn paint_mark(
     painter: &egui::Painter,
     rect: egui::Rect,
@@ -1269,14 +1423,15 @@ pub(crate) fn paint_mark(
     } else {
         radius(0.4)
     };
-    painter.rect_filled(rect, corner, crate::theme::plugin_color(ctx, mark.color));
+    let bg = crate::theme::plugin_color(ctx, mark.color);
+    painter.rect_filled(rect, corner, bg);
     let size = (rect.height() * 0.55).round();
     painter.text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
         &mark.initial,
         font(ctx, size, Weight::Semibold),
-        Color32::WHITE,
+        crate::theme::contrast_ink(bg),
     );
 }
 
@@ -1300,11 +1455,8 @@ pub(crate) fn menu_separator(ui: &mut Ui) {
     ui.add_space(SPACE_4);
     let rect = ui.max_rect().expand2(vec2(4.0, 0.0));
     let y = ui.cursor().top();
-    ui.painter().hline(
-        rect.x_range(),
-        y,
-        Stroke::new(1.0, palette.border.gamma_multiply(0.5)),
-    );
+    ui.painter()
+        .hline(rect.x_range(), y, Stroke::new(HAIRLINE, palette.border));
     ui.add_space(SPACE_6); // half-step: a menu separator's space under its line
 }
 
@@ -1369,27 +1521,9 @@ pub fn take_window_menu_request(
     })
 }
 
-/// The legacy dialog's frame: a 24 px rounded popover with a hairline
-/// ring and a large shadow, 24 px around its contents.
+/// A dialog's frame: Noura's modal container with 24 px inner padding.
 pub(crate) fn dialog_frame(ctx: &egui::Context) -> Frame {
-    let palette = Palette::of(ctx);
-    let dark = ctx.theme() == egui::Theme::Dark;
-    Frame::new()
-        .fill(palette.popover)
-        .corner_radius(egui::CornerRadius::same(24))
-        .inner_margin(margin(SPACE_24))
-        .stroke(Stroke::new(
-            1.0,
-            palette
-                .foreground
-                .gamma_multiply(if dark { 0.1 } else { 0.05 }),
-        ))
-        .shadow(egui::Shadow {
-            offset: [0, 20],
-            blur: 25,
-            spread: 0,
-            color: Color32::from_black_alpha(26),
-        })
+    crate::theme::modal_frame(ctx).inner_margin(margin(SPACE_24))
 }
 
 /// The dim behind a legacy dialog.
@@ -1416,8 +1550,7 @@ pub(crate) fn dialog_footer(ui: &mut Ui, buttons: Vec<Btn<'_>>) -> Vec<Response>
     .inner
 }
 
-/// The legacy badge: a 20 px pill of the light fill with 12 px medium
-/// text.
+/// A badge: a 20 px pill with muted fill, hairline border, and 12 px medium text.
 pub(crate) fn badge(ui: &mut Ui, text: &str) -> Response {
     let palette = Palette::of(ui.ctx());
     let galley = ui.painter().layout_no_wrap(
@@ -1430,7 +1563,13 @@ pub(crate) fn badge(ui: &mut Ui, text: &str) -> Response {
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        painter.rect_filled(rect, pill(), palette.secondary);
+        painter.rect(
+            rect,
+            pill(),
+            palette.muted,
+            Stroke::new(HAIRLINE, palette.border),
+            egui::StrokeKind::Inside,
+        );
         painter.galley(
             rect.center() - galley.size() / 2.0,
             galley,
@@ -1541,5 +1680,75 @@ mod tests {
         assert_eq!(section_card(&ctx).fill, dark.surface);
         assert_eq!(section_card(&ctx).shadow, surface_shadow(true));
         assert_eq!(callout_frame(&ctx).fill, dark.brand_soft);
+
+        ctx.set_theme(egui::Theme::Light);
+        let dialog = dialog_frame(&ctx);
+        assert_eq!(dialog.fill, light.popover);
+        assert_eq!(dialog.corner_radius, crate::theme::modal_radius());
+        assert_eq!(dialog.inner_margin, margin(SPACE_24));
+        assert_eq!(dialog.shadow, crate::theme::modal_shadow(false));
+        let menu = menu_frame(&ctx);
+        assert_eq!(menu.fill, light.popover);
+        assert_eq!(menu.corner_radius, crate::theme::menu_radius());
+        assert_eq!(menu.inner_margin, margin(SPACE_4));
+        assert_eq!(menu.shadow, crate::theme::popup_shadow(false));
+
+        let alert = status_callout(&ctx, true);
+        assert_eq!(alert.fill, light.destructive.gamma_multiply(0.08));
+        assert_eq!(
+            alert.stroke,
+            Stroke::new(HAIRLINE, light.destructive.gamma_multiply(0.24))
+        );
+
+        ctx.set_theme(egui::Theme::Dark);
+        assert_eq!(dialog_frame(&ctx).shadow, crate::theme::modal_shadow(true));
+        assert_eq!(menu_frame(&ctx).shadow, crate::theme::popup_shadow(true));
+        let dark_alert = status_callout(&ctx, true);
+        assert_eq!(dark_alert.fill, dark.destructive.gamma_multiply(0.14));
+        assert_eq!(
+            dark_alert.stroke,
+            Stroke::new(HAIRLINE, dark.destructive.gamma_multiply(0.36))
+        );
+    }
+
+    #[test]
+    fn mix_keeps_valid_premultiplied_alpha() {
+        for palette in [Palette::light(), Palette::dark()] {
+            for t in [0.0, 0.06, 0.25, 0.5, 1.0] {
+                let mixed = mix(palette.brand_soft, palette.foreground, t);
+                let [r, g, b, a] = mixed.to_array();
+                assert!(r <= a && g <= a && b <= a, "{mixed:?} at t={t}");
+            }
+        }
+        let half_red = mix(Color32::TRANSPARENT, Color32::from_rgb(255, 0, 0), 0.5);
+        assert_eq!(half_red, Color32::from_rgba_premultiplied(128, 0, 0, 128));
+    }
+
+    #[test]
+    fn paint_spinner_respects_reduced_motion() {
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        let rect = Rect::from_min_size(egui::pos2(0.0, 0.0), vec2(20.0, 20.0));
+
+        // Let egui's initial font/layout repaints settle before checking spinner repaints.
+        ctx.all_styles_mut(|style| style.animation_time = 0.0);
+        for _ in 0..3 {
+            let mut warmup = ctx.run_ui(egui::RawInput::default(), |_| {});
+            warmup.textures_delta.clear();
+        }
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            paint_spinner(ui, rect, Palette::light().foreground);
+        });
+        let reduced_delay = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+        output.textures_delta.clear();
+        assert!(!reduced_delay.is_zero(), "{reduced_delay:?}");
+
+        ctx.all_styles_mut(|style| style.animation_time = 0.2);
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            paint_spinner(ui, rect, Palette::light().foreground);
+        });
+        let animated_delay = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+        output.textures_delta.clear();
+        assert!(animated_delay.is_zero(), "{animated_delay:?}");
     }
 }
