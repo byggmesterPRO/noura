@@ -1415,29 +1415,34 @@ fn menu_row(
     (response, action)
 }
 
-/// Paint a workspace's square in `rect`: its initial in contrasting ink on its
-/// color, with corners half the theme's radius, and the initial at about half
-/// the square's side.
+/// Paint a workspace's square in `rect`: its initial on a neutral muted tile
+/// with a hairline border, using `control_sm_radius()` at rail size.
 pub(crate) fn paint_mark(
     painter: &egui::Painter,
     rect: egui::Rect,
     mark: &app_core::WorkspaceMark,
 ) {
     let ctx = painter.ctx();
+    let palette = Palette::of(ctx);
     let corner = if rect.width() >= crate::theme::ICON {
-        radius(0.5)
+        control_sm_radius()
     } else {
         radius(0.4)
     };
-    let bg = crate::theme::plugin_color(ctx, mark.color);
-    painter.rect_filled(rect, corner, bg);
+    painter.rect(
+        rect,
+        corner,
+        palette.muted,
+        Stroke::new(HAIRLINE, palette.border),
+        egui::StrokeKind::Inside,
+    );
     let size = (rect.height() * 0.55).round();
     painter.text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
         &mark.initial,
         font(ctx, size, Weight::Semibold),
-        crate::theme::contrast_ink(bg),
+        palette.foreground,
     );
 }
 
