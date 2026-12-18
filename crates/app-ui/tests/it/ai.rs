@@ -1706,7 +1706,7 @@ fn continue_with_chatgpt_uses_your_plan_and_sign_out_ends_it() {
     });
     assert_eq!(fake.come_back(&opened(&system).unwrap()), 200);
 
-    let notice = "You're using your ChatGPT plan";
+    let notice = "You\u{2019}re using your ChatGPT plan";
     wait_until(&mut harness, |harness| {
         harness
             .query_by_role_and_label(Role::Dialog, notice)

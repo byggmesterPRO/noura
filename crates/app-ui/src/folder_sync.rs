@@ -73,7 +73,8 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
     let screen = app.folder_sync();
     let mut actions = Vec::new();
     let confirm_id = ui.make_persistent_id("folder-sync-set-up-again");
-    let mut confirm = ui.data(|data| data.get_temp::<bool>(confirm_id).unwrap_or(false));
+    let was_confirming = ui.data(|data| data.get_temp::<bool>(confirm_id).unwrap_or(false));
+    let mut confirm = was_confirming;
     let delete_confirm_id = ui.make_persistent_id("folder-sync-delete-synced-copy");
     let mut delete_confirm =
         ui.data(|data| data.get_temp::<bool>(delete_confirm_id).unwrap_or(false));
@@ -143,7 +144,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                 .inner_margin(margin(SPACE_16))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.label("Can't reach the sync server. Noura keeps trying.");
+                    ui.label("Can\u{2019}t reach the sync server. Noura keeps trying.");
                 });
             ui.add_space(SPACE_24);
         }
@@ -162,7 +163,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                 if screen.deleted {
                     ui.label("Synced copy deleted.");
                 } else {
-                    ui.label("This workspace doesn't sync.");
+                    ui.label("This workspace doesn\u{2019}t sync.");
                 }
                 let turn_on = if screen.deleted || !screen.on_account.is_empty() {
                     "Start a new workspace"
@@ -256,39 +257,31 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     }
                 });
             });
-            let title = match screen.conflicts.len() {
-                0 if screen.last_success.is_none() => "No conflicts yet".to_owned(),
-                0 => "No conflicts".to_owned(),
-                1 => "1 conflict".to_owned(),
-                n => format!("{n} conflicts"),
-            };
-            group(ui, &title, |ui| {
-                if screen.conflicts.is_empty()
-                    && screen.last_success.is_some()
-                    && screen.pending == 0
-                    && screen.waiting_for_space == 0
-                    && screen.skipped.is_empty()
-                {
-                    description(ui, "Every file is in sync across your devices.");
-                }
-                for (index, conflict) in screen.conflicts.iter().enumerate() {
-                    if index > 0 {
-                        ui.separator();
-                    }
-                    ui.label(format!("{} has two versions. Keep:", conflict.path));
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing.x = SPACE_8;
-                        for branch in &conflict.branches {
-                            if btn(ui, &branch.label, Variant::Outline, true) {
-                                actions.push(FolderSyncAction::Choose {
-                                    rid: conflict.rid,
-                                    key: branch.key,
-                                });
-                            }
+            if !screen.conflicts.is_empty() {
+                let title = match screen.conflicts.len() {
+                    1 => "1 conflict".to_owned(),
+                    n => format!("{n} conflicts"),
+                };
+                group(ui, &title, |ui| {
+                    for (index, conflict) in screen.conflicts.iter().enumerate() {
+                        if index > 0 {
+                            ui.separator();
                         }
-                    });
-                }
-            });
+                        ui.label(format!("{} has two versions. Keep:", conflict.path));
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing.x = SPACE_8;
+                            for branch in &conflict.branches {
+                                if btn(ui, &branch.label, Variant::Outline, true) {
+                                    actions.push(FolderSyncAction::Choose {
+                                        rid: conflict.rid,
+                                        key: branch.key,
+                                    });
+                                }
+                            }
+                        });
+                    }
+                });
+            }
             if !screen.stopped_notes.is_empty() {
                 group(ui, "Notes waiting for you", |ui| {
                     for (index, note) in screen.stopped_notes.iter().enumerate() {
@@ -302,11 +295,11 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                             )
                         } else {
                             format!(
-                                "A collaborator's edit stopped {} from merging on this computer.",
+                                "A collaborator\u{2019}s edit stopped {} from merging on this computer.",
                                 note.path
                             )
                         });
-                        if btn(ui, "Keep the last good version", Variant::Outline, true) {
+                        if btn(ui, "Keep good version", Variant::Outline, true) {
                             actions.push(FolderSyncAction::KeepLastGood(note.rid));
                         }
                     }
@@ -329,8 +322,8 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing.x = SPACE_8;
                             for (label, choice) in [
-                                ("Keep the synced version", HeldChoice::KeepLive),
-                                ("Keep this computer's version", HeldChoice::KeepMine),
+                                ("Keep synced", HeldChoice::KeepLive),
+                                ("Keep local", HeldChoice::KeepMine),
                                 ("Keep both", HeldChoice::KeepBoth),
                             ] {
                                 if btn(ui, label, Variant::Outline, true) {
@@ -392,7 +385,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                         ui.label(&archived.path);
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = SPACE_8;
-                            if btn(ui, "Save as a copy", Variant::Outline, true) {
+                            if btn(ui, "Save copy", Variant::Outline, true) {
                                 actions.push(FolderSyncAction::RestoreArchived(archived.index));
                             }
                             if btn(ui, "Discard", Variant::Ghost, true) {
@@ -427,7 +420,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                 );
             }
             if !screen.unreadable.is_empty() {
-                group(ui, "Versions that couldn't be read", |ui| {
+                group(ui, "Versions that couldn\u{2019}t be read", |ui| {
                     for line in &screen.unreadable {
                         ui.label(line);
                     }
@@ -483,11 +476,14 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                         ui,
                         vec![
                             Btn::new("Cancel"),
-                            Btn::new("Close it and set up again")
+                            Btn::new("Reset sync")
                                 .variant(Variant::Destructive)
                                 .enabled(!screen.busy),
                         ],
                     );
+                    if !was_confirming {
+                        pressed[0].request_focus();
+                    }
                     if pressed[1].clicked() {
                         actions.push(FolderSyncAction::SetUpAgain);
                         confirm = false;
@@ -515,7 +511,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     crate::common::dialog_title(ui, "Delete synced copy?");
                     description(
                         ui,
-                        "This removes the workspace from Noura's servers and stops syncing it on every device. Files on your devices stay.",
+                        "This removes the workspace from Noura\u{2019}s servers and stops syncing it on every device. Files on your devices stay.",
                     );
                     let pressed = crate::common::dialog_footer(
                         ui,

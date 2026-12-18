@@ -13,8 +13,7 @@ use egui::{
 };
 
 use crate::theme::{
-    HAIRLINE, SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_16, SPACE_24, control_radius,
-    control_sm_radius, margin_xy, pill,
+    HAIRLINE, SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24, control_sm_radius, margin_xy, pill,
 };
 use crate::{
     ai::alert,
@@ -158,7 +157,7 @@ fn grade_chip(ui: &mut Ui, language: &str, grade: Option<&str>) {
     let rect = response.rect;
     let (fill, stroke, text) = match grade {
         Some("A") => (palette.primary, None, palette.primary_foreground),
-        Some("B") => (palette.secondary, None, palette.foreground),
+        Some("B") => (palette.muted, Some(palette.border), palette.foreground),
         Some(_) => (
             Color32::TRANSPARENT,
             Some(palette.border),
@@ -228,12 +227,16 @@ fn radio(ui: &mut Ui, row: &SpeechModelRow) -> bool {
     response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, selected, &row.name));
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
+        let pressed = response.is_pointer_button_down_on();
         let circle = egui::Rect::from_center_size(rect.center(), vec2(18.0, 18.0));
-        if response.has_focus() {
-            focus_ring(painter, circle, pill(), &palette);
-        }
+        let circle = if pressed { circle.shrink(0.5) } else { circle };
         if selected {
-            painter.circle_filled(circle.center(), 9.0, palette.primary);
+            let fill = if pressed {
+                palette.primary.gamma_multiply(0.78)
+            } else {
+                palette.primary
+            };
+            painter.circle_filled(circle.center(), circle.width() / 2.0, fill);
             let check = circle.shrink(4.0);
             icons::paint(
                 painter,
@@ -243,12 +246,21 @@ fn radio(ui: &mut Ui, row: &SpeechModelRow) -> bool {
                 false,
             );
         } else {
-            let color = if response.hovered() {
+            let color = if pressed {
+                palette.foreground
+            } else if response.hovered() {
                 palette.muted_foreground
             } else {
                 palette.input
             };
-            painter.circle_stroke(circle.center(), 8.5, Stroke::new(1.5, color));
+            painter.circle_stroke(
+                circle.center(),
+                (circle.width() - 1.0) / 2.0,
+                Stroke::new(1.5, color),
+            );
+        }
+        if response.has_focus() {
+            focus_ring(painter, circle, pill(), &palette);
         }
     }
     response.clicked() && !selected
@@ -305,25 +317,46 @@ fn model_row(ui: &mut Ui, row: &SpeechModelRow, languages: &[String], action: &m
                     }
                 }
                 ui.allocate_ui_with_layout(
-                    vec2(room.max(80.0), ROW_HEIGHT),
+                    vec2(room.max(0.0), ROW_HEIGHT),
                     Layout::left_to_right(Align::Center),
                     |ui| {
                         ui.vertical(|ui| {
-                            ui.set_width(room.max(80.0));
+                            ui.set_width(room.max(0.0));
                             ui.spacing_mut().item_spacing.y =
                                 crate::theme::spacing(ui.ctx()).gap_tight;
                             ui.spacing_mut().interact_size.y = 18.0;
                             ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x =
-                                    crate::theme::spacing(ui.ctx()).gap_icon;
-                                ui.add(
-                                    egui::Label::new(RichText::new(&row.name).font(font(
+                                let gap = crate::theme::spacing(ui.ctx()).gap_icon;
+                                ui.spacing_mut().item_spacing.x = gap;
+                                let mut extras = 0.0;
+                                if row.recommended {
+                                    let badge_text = ui.painter().layout_no_wrap(
+                                        "Recommended".to_owned(),
+                                        font(ui.ctx(), SUPPORTING_SIZE, Weight::Medium),
+                                        palette.brand,
+                                    );
+                                    extras += badge_text.size().x + SPACE_16 + gap;
+                                }
+                                if row.streaming {
+                                    extras += 14.0 + gap;
+                                }
+                                if row.translation {
+                                    extras += 14.0 + gap;
+                                }
+                                let name_max = (ui.available_width() - extras).max(0.0);
+                                let name =
+                                    egui::WidgetText::from(RichText::new(&row.name).font(font(
                                         ui.ctx(),
                                         BODY_SIZE,
                                         Weight::Medium,
                                     )))
-                                    .truncate(),
-                                );
+                                    .into_galley(
+                                        ui,
+                                        Some(egui::TextWrapMode::Truncate),
+                                        name_max,
+                                        egui::TextStyle::Body,
+                                    );
+                                ui.label(name);
                                 if row.recommended {
                                     status_badge(ui, "Recommended", true);
                                 }
@@ -440,8 +473,11 @@ fn model_row(ui: &mut Ui, row: &SpeechModelRow, languages: &[String], action: &m
     };
     ui.painter().set(
         background,
-        egui::Shape::rect_filled(response.rect, control_radius(), fill),
+        egui::Shape::rect_filled(response.rect, control_sm_radius(), fill),
     );
+    if row.downloaded && response.has_focus() {
+        focus_ring(ui.painter(), response.rect, control_sm_radius(), &palette);
+    }
 }
 
 /// A section's name, with the column heads across from it on the first.
@@ -598,7 +634,7 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView
                 Stroke::new(HAIRLINE, palette.border),
             );
             Frame::new()
-                .inner_margin(margin_xy(SPACE_6, SPACE_8)) // half-step: a model row's padding
+                .inner_margin(margin_xy(SPACE_4, SPACE_8))
                 .show(ui, |ui| {
                     if page.sections.is_empty() {
                         ui.add_space(SPACE_8);
@@ -651,6 +687,8 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView
         }
     }
     if let Some((id, name)) = view.confirm_delete.clone() {
+        let open_flag = egui::Id::unique("speech-delete-model-open");
+        let was_open = ui.data(|data| data.get_temp::<bool>(open_flag).unwrap_or(false));
         let modal = crate::common::dialog(ui.ctx(), egui::Id::unique("speech-delete-model")).show(
             ui.ctx(),
             |ui| {
@@ -671,6 +709,9 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView
                             Btn::new("Delete").variant(Variant::Destructive),
                         ],
                     );
+                    if !was_open {
+                        pressed[0].request_focus();
+                    }
                     if pressed[1].clicked() {
                         changed = Some(app.delete_speech_model(&id));
                         view.confirm_delete = None;
@@ -685,6 +726,13 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView
         if modal.should_close() {
             view.confirm_delete = None;
         }
+        if view.confirm_delete.is_some() {
+            ui.data_mut(|data| data.insert_temp(open_flag, true));
+        } else {
+            ui.data_mut(|data| data.remove::<bool>(open_flag));
+        }
+    } else {
+        ui.data_mut(|data| data.remove::<bool>(egui::Id::unique("speech-delete-model-open")));
     }
     if let Some(changed) = changed {
         view.problem = changed.err().map(|error| error.message);
@@ -784,7 +832,7 @@ fn shortcut_row(
             &format!("{} is off in this workspace.", shortcut.plugin_name),
         );
     } else if shortcut.status == ShortcutStatus::Refused {
-        alert(ui, "These keys didn't register. Choose others.");
+        alert(ui, "These keys didn\u{2019}t register. Choose others.");
     }
     if let Some((problem_key, problem)) = &view.shortcut_problem
         && problem_key == key

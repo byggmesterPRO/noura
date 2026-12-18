@@ -74,27 +74,30 @@ fn contents(state: &mut NouraUi, ui: &mut Ui, problem: Option<&str>) {
         );
         ui.add_space(SPACE_8);
         ui.horizontal(|ui| {
-            let buttons = if problem.is_some() { 230.0 } else { 140.0 };
-            ui.add_space(((ui.available_width() - buttons) / 2.0).max(0.0));
             let icon = if busy {
                 icons::SPINNER
             } else {
                 icons::FOLDER_OPEN
             };
-            if Btn::new("Open folder\u{2026}")
+            let open = Btn::new("Open folder\u{2026}")
                 .icon(icon)
                 .variant(Variant::Default)
-                .enabled(!busy)
-                .show(ui)
-                .clicked()
-            {
+                .enabled(!busy);
+            let retry = problem
+                .is_some()
+                .then(|| Btn::new("Try again").enabled(!busy));
+            let buttons = open.measure(ui)
+                + retry.as_ref().map_or(0.0, |button| {
+                    ui.spacing().item_spacing.x + button.measure(ui)
+                });
+            ui.add_space(((ui.available_width() - buttons) / 2.0).max(0.0));
+            if open.show(ui).clicked() {
                 state.pick_and_open();
             }
-            if problem.is_some() && Btn::new("Try again").enabled(!busy).show(ui).clicked() {
+            if let Some(retry) = retry
+                && retry.show(ui).clicked()
+            {
                 state.app.try_again();
-            }
-            if busy {
-                ui.spinner().accessible_name("Opening workspace");
             }
         });
     });

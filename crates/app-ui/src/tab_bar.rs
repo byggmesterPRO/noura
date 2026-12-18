@@ -30,8 +30,10 @@ use egui::{
 };
 
 use crate::common::NodeBounds;
-use crate::theme::{BODY_SIZE, HAIRLINE, Palette, Spacing, control_sm_radius};
-use crate::theme::{SPACE_4, SPACE_12};
+use crate::theme::{
+    BODY_SIZE, HAIRLINE, ICON_SMALL, Palette, ROW_HEIGHT, SPACE_0, SPACE_4, SPACE_6, SPACE_12,
+    Spacing, control_radius, control_sm_radius,
+};
 
 /// The height of the tab bar.
 pub(crate) const BAR_HEIGHT: f32 = 36.0;
@@ -43,15 +45,14 @@ pub(crate) const TAB_MIN_WIDTH: f32 = 100.0;
 pub(crate) const TAB_MAX_WIDTH: f32 = 240.0;
 /// The space before a tab's name and after its close button.
 const TAB_PADDING: f32 = SPACE_12;
-const CLOSE_SIZE: f32 = 16.0;
-/// The active tab's top corners.
-const TAB_RADIUS: u8 = 8;
+const CLOSE_SIZE: f32 = 20.0;
 /// The room the button that lists every tab takes at the row's end.
 const LIST_WIDTH: f32 = 32.0;
 /// The room the New tab (`+`) button takes after the tabs.
 const NEW_TAB_WIDTH: f32 = 32.0;
 /// Width of each Back/Forward history button and the gap between them.
-const NAV_BTN_SIZE: f32 = 24.0;
+/// Sized to `ROW_HEIGHT` (28 px) so a 3 px focus halo fits inside the 36 px bar.
+const NAV_BTN_SIZE: f32 = ROW_HEIGHT;
 const NAV_GAP: f32 = Spacing::DESKTOP.gap_tight;
 const NAV_BLOCK_WIDTH: f32 = NAV_BTN_SIZE * 2.0 + NAV_GAP;
 /// How near either end of the row a dragged tab scrolls it, and how fast
@@ -300,7 +301,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TabBarView, end: f32) 
             .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
             .show(ui, |ui| {
                 ui.horizontal_centered(|ui| {
-                    ui.spacing_mut().item_spacing.x = 0.0;
+                    ui.spacing_mut().item_spacing.x = SPACE_0;
                     let mut drawn_tabs: Vec<(Rect, bool)> = Vec::with_capacity(tabs.len());
                     for (index, tab) in tabs.iter().enumerate() {
                         let is_tab_stop = tab.id == tab_stop;
@@ -440,7 +441,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TabBarView, end: f32) 
 pub(crate) fn hairline(ui: &Ui, row: Rect, active: Option<Rect>) {
     let palette = Palette::of(ui.ctx());
     let y = row.bottom() - 0.5;
-    let stroke = Stroke::new(1.0, palette.sidebar_border);
+    let stroke = Stroke::new(HAIRLINE, palette.sidebar_border);
     let painter = ui.ctx().layer_painter(ui.layer_id()).with_clip_rect(row);
     match active.filter(|tab| tab.width() > 0.0) {
         Some(tab) => {
@@ -533,8 +534,10 @@ fn nav_button(
     enabled: bool,
     palette: &Palette,
 ) -> bool {
-    let middle = rect.top() + (TAB_TOP + BAR_HEIGHT) / 2.0;
-    let target = Rect::from_center_size(pos2(rect.center().x, middle), vec2(24.0, 24.0));
+    let target = Rect::from_center_size(
+        pos2(rect.center().x, rect.center().y),
+        vec2(NAV_BTN_SIZE, NAV_BTN_SIZE),
+    );
     let sense = if enabled {
         Sense::click()
     } else {
@@ -543,10 +546,14 @@ fn nav_button(
     let response = ui.interact(target, Id::unique(("tab-nav", label)), sense);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
     let painter = ui.painter();
-    let corner = control_sm_radius();
+    let corner = control_radius();
     let pressed = enabled && response.is_pointer_button_down_on();
     if pressed {
-        painter.rect_filled(target, corner, palette.sidebar_accent);
+        painter.rect_filled(
+            target,
+            corner,
+            crate::common::mix(palette.accent, palette.foreground, 0.06),
+        );
     } else if enabled && response.hovered() {
         painter.rect_filled(target, corner, palette.accent);
     }
@@ -560,7 +567,7 @@ fn nav_button(
     } else {
         palette.muted_foreground
     };
-    let glyph = Rect::from_center_size(target.center(), vec2(14.0, 14.0));
+    let glyph = Rect::from_center_size(target.center(), vec2(ICON_SMALL, ICON_SMALL));
     crate::icons::paint(painter, icon, glyph, color, false);
     if enabled {
         response.on_hover_text(label).clicked()
@@ -577,8 +584,10 @@ fn new_tab_button(
     pages: &[(String, String)],
     palette: &Palette,
 ) -> Option<String> {
-    let middle = rect.top() + (TAB_TOP + BAR_HEIGHT) / 2.0;
-    let target = Rect::from_center_size(pos2(rect.center().x, middle), vec2(24.0, 24.0));
+    let target = Rect::from_center_size(
+        pos2(rect.center().x, rect.center().y),
+        vec2(NAV_BTN_SIZE, NAV_BTN_SIZE),
+    );
     let response = ui.interact(target, Id::unique("new-tab"), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "New tab"));
     ui.ctx().accesskit_node_builder(response.id, |node| {
@@ -586,10 +595,14 @@ fn new_tab_button(
     });
     let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
     let painter = ui.painter();
-    let corner = control_sm_radius();
+    let corner = control_radius();
     let pressed = response.is_pointer_button_down_on();
     if pressed {
-        painter.rect_filled(target, corner, palette.sidebar_accent);
+        painter.rect_filled(
+            target,
+            corner,
+            crate::common::mix(palette.accent, palette.foreground, 0.06),
+        );
     } else if open || response.hovered() {
         painter.rect_filled(target, corner, palette.accent);
     }
@@ -601,7 +614,7 @@ fn new_tab_button(
     } else {
         palette.muted_foreground
     };
-    let icon = Rect::from_center_size(target.center(), vec2(14.0, 14.0));
+    let icon = Rect::from_center_size(target.center(), vec2(ICON_SMALL, ICON_SMALL));
     crate::icons::paint(painter, crate::icons::PLUS, icon, color, false);
     let response = response.on_hover_text("New tab");
 
@@ -613,7 +626,7 @@ fn new_tab_button(
         .gap(SPACE_4)
         .show(|ui| {
             ui.set_width(212.0);
-            ui.spacing_mut().item_spacing.y = 0.0;
+            ui.spacing_mut().item_spacing.y = SPACE_0;
             crate::common::menu_label(ui, "Pages");
             for (id, title) in pages {
                 let icon = crate::side_panel::page_icon(id);
@@ -635,8 +648,10 @@ fn list_button(
     active: Option<TabId>,
     palette: &Palette,
 ) -> Option<TabId> {
-    let middle = rect.top() + (TAB_TOP + BAR_HEIGHT) / 2.0;
-    let target = Rect::from_center_size(pos2(rect.center().x, middle), vec2(24.0, 24.0));
+    let target = Rect::from_center_size(
+        pos2(rect.center().x, rect.center().y),
+        vec2(NAV_BTN_SIZE, NAV_BTN_SIZE),
+    );
     let response = ui.interact(target, Id::unique("tab-list"), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "All tabs"));
     ui.ctx().accesskit_node_builder(response.id, |node| {
@@ -644,10 +659,14 @@ fn list_button(
     });
     let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
     let painter = ui.painter();
-    let corner = control_sm_radius();
+    let corner = control_radius();
     let pressed = response.is_pointer_button_down_on();
     if pressed {
-        painter.rect_filled(target, corner, palette.sidebar_accent);
+        painter.rect_filled(
+            target,
+            corner,
+            crate::common::mix(palette.accent, palette.foreground, 0.06),
+        );
     } else if open || response.hovered() {
         painter.rect_filled(target, corner, palette.accent);
     }
@@ -659,7 +678,7 @@ fn list_button(
     } else {
         palette.muted_foreground
     };
-    let icon = Rect::from_center_size(target.center(), vec2(14.0, 14.0));
+    let icon = Rect::from_center_size(target.center(), vec2(ICON_SMALL, ICON_SMALL));
     crate::icons::paint(painter, crate::icons::CARET_DOWN, icon, color, false);
     let response = response.on_hover_text("All tabs");
 
@@ -671,7 +690,7 @@ fn list_button(
         .gap(SPACE_4)
         .show(|ui| {
             ui.set_width(272.0);
-            ui.spacing_mut().item_spacing.y = 0.0;
+            ui.spacing_mut().item_spacing.y = SPACE_0;
             // A long list scrolls inside the window.
             let max_height = (ui.ctx().viewport_rect().height() - 120.0).max(160.0);
             ScrollArea::vertical()
@@ -739,7 +758,7 @@ pub(crate) fn draw_tab(
         }
     }
     let name_width = if closable {
-        (width - TAB_PADDING - 6.0 - CLOSE_SIZE - TAB_PADDING / 2.0).max(0.0)
+        (width - TAB_PADDING - SPACE_6 - CLOSE_SIZE - TAB_PADDING / 2.0).max(0.0) // half-step: tab title to close button
     } else {
         (width - 2.0 * TAB_PADDING).max(0.0)
     };
@@ -749,6 +768,7 @@ pub(crate) fn draw_tab(
         name_width,
         font,
     );
+    let truncated = galley.elided;
     let (slot, _) = ui.allocate_exact_size(vec2(width, BAR_HEIGHT), Sense::hover());
     // The tab stands on the row's bottom edge.
     let rect = Rect::from_min_max(pos2(slot.left(), slot.top() + TAB_TOP), slot.max);
@@ -771,7 +791,11 @@ pub(crate) fn draw_tab(
         node.add_action(Action::Focus);
         node.set_selected(active);
     });
-    let response = response.on_hover_text(&label);
+    let response = if truncated {
+        response.on_hover_text(&label)
+    } else {
+        response
+    };
 
     let middle = rect.center().y;
     let close = closable.then(|| {
@@ -788,9 +812,10 @@ pub(crate) fn draw_tab(
 
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
+        let tab_radius = control_radius().nw;
         let top = CornerRadius {
-            nw: TAB_RADIUS,
-            ne: TAB_RADIUS,
+            nw: tab_radius,
+            ne: tab_radius,
             sw: 0,
             se: 0,
         };
@@ -804,7 +829,7 @@ pub(crate) fn draw_tab(
                 .rect_stroke(
                     outline,
                     top,
-                    Stroke::new(1.0, palette.sidebar_border),
+                    Stroke::new(HAIRLINE, palette.sidebar_border),
                     StrokeKind::Inside,
                 );
         } else if response.is_pointer_button_down_on() {
@@ -831,13 +856,20 @@ pub(crate) fn draw_tab(
         if let Some((close_rect, close)) = &close
             && (active || hovered)
         {
-            let color = if close.hovered() {
+            let close_pressed = close.is_pointer_button_down_on();
+            let color = if close.hovered() || close_pressed {
                 palette.foreground
             } else {
-                palette.muted_foreground.gamma_multiply(0.6)
+                palette.muted_foreground
             };
-            if close.hovered() {
-                painter.rect_filled(close_rect.expand(2.0), control_sm_radius(), palette.accent);
+            if close_pressed {
+                painter.rect_filled(
+                    *close_rect,
+                    control_sm_radius(),
+                    crate::common::mix(palette.accent, palette.foreground, 0.08),
+                );
+            } else if close.hovered() {
+                painter.rect_filled(*close_rect, control_sm_radius(), palette.accent);
             }
             let cross = Rect::from_center_size(close_rect.center(), vec2(14.0, 14.0));
             crate::icons::paint(painter, crate::icons::CLOSE, cross, color, false);

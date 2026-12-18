@@ -205,9 +205,18 @@ fn title_bar(state: &mut NouraUi, ui: &mut Ui) -> Row {
         .show(ui, |ui| {
             ui.set_panel_bounds();
             let row = ui.max_rect();
-            common::title_bar_area(ui, row, "title-bar");
+            let drag_rect = if state.window_controls.is_some() {
+                let band = crate::window_controls::RESIZE_BAND;
+                Rect::from_min_max(
+                    pos2(row.left() + band, row.top() + band),
+                    pos2(row.right() - band, row.bottom()),
+                )
+            } else {
+                row
+            };
+            common::title_bar_area(ui, drag_rect, "title-bar");
             if let Some(controls) = state.window_controls.clone() {
-                crate::window_controls::show_start(ui, &controls);
+                crate::window_controls::show_start(ui, state.window, &controls);
             }
             let natural = switcher_width(state, ui);
             let places = row_places(
@@ -278,7 +287,7 @@ fn title_bar_end(state: &mut NouraUi, ui: &mut Ui, row: Row) {
         crate::side_panel::toggle_button(&mut toggle_ui, &mut state.app);
     }
     if let Some(controls) = state.window_controls.clone() {
-        crate::window_controls::show_end(ui, &controls);
+        crate::window_controls::show_end(ui, state.window, &controls);
     }
     tab_bar::hairline(ui, row, active);
 }
@@ -539,6 +548,7 @@ fn switcher(state: &mut NouraUi, ui: &mut Ui, rect: Rect) {
         state.switcher_options = None;
     }
     let mut options_for = state.switcher_options.take();
+    let mut truncated = false;
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         let corner = control_radius();
@@ -571,12 +581,17 @@ fn switcher(state: &mut NouraUi, ui: &mut Ui, rect: Rect) {
         let name_left = square.right() + roles.gap_icon;
         let room = chevron.left() - SPACE_8 - name_left;
         let galley = switcher_name(ui, &name, palette.foreground, Some(room));
+        truncated = galley.elided;
         let at = pos2(name_left, rect.center().y - galley.size().y / 2.0);
         ui.painter()
             .with_clip_rect(rect)
             .galley(at, galley, palette.foreground);
     }
-    let trigger = trigger.on_hover_text(&name);
+    let trigger = if truncated {
+        trigger.on_hover_text(&name)
+    } else {
+        trigger
+    };
 
     egui::Popup::menu(&trigger)
         .width(320.0)

@@ -1041,7 +1041,8 @@ fn draw_row(
         return response;
     }
     let painter = ui.painter();
-    let inner = rect.shrink2(vec2(0.0, 1.0));
+    // Horizontal inset keeps 3 px focus halos inside the scroll clip rect.
+    let inner = rect.shrink2(vec2(SPACE_4, 1.0));
     let corner = control_sm_radius();
     let pressed = response.is_pointer_button_down_on();
     if pressed {

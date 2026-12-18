@@ -35,7 +35,8 @@ pub(crate) fn dialog(ui: &mut Ui, app: &mut App) {
     }
     let palette = Palette::of(ui.ctx());
     let mut actions = Vec::new();
-    let mut confirm_revoke: Option<Digest> = ui.data(|data| data.get_temp(confirm_id));
+    let prev_confirm = ui.data(|data| data.get_temp::<Digest>(confirm_id));
+    let mut confirm_revoke = prev_confirm;
     let modal = common::dialog(ui.ctx(), Id::unique("share-link")).show(ui.ctx(), |ui| {
         ui.set_width(420.0);
         ui.spacing_mut().item_spacing.y = SPACE_8;
@@ -50,7 +51,7 @@ pub(crate) fn dialog(ui: &mut Ui, app: &mut App) {
         }
         description(
             ui,
-            "Anyone with the link can read this snapshot without an account. Images aren't shared.",
+            "Anyone with the link can read this snapshot without an account. Images aren\u{2019}t shared.",
         );
         ui.add_space(SPACE_8);
         let mut days = screen.days.clamp(1, DEFAULT_SHARE_DAYS);
@@ -78,7 +79,7 @@ pub(crate) fn dialog(ui: &mut Ui, app: &mut App) {
         }
         if !screen.links.is_empty() {
             ui.add_space(SPACE_8);
-            field_label(ui, "This note's links");
+            field_label(ui, "This note\u{2019}s links");
             section_card(ui.ctx()).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing.y = SPACE_0;
@@ -157,6 +158,9 @@ pub(crate) fn dialog(ui: &mut Ui, app: &mut App) {
                         Btn::new("Revoke").variant(Variant::Destructive),
                     ],
                 );
+                if prev_confirm.is_none() {
+                    pressed[0].request_focus();
+                }
                 if pressed[1].clicked() {
                     actions.push(ShareAction::Revoke(hash));
                     confirm_revoke = None;
@@ -234,7 +238,7 @@ fn expiry_slider(ui: &mut Ui, days: &mut u8) -> bool {
     let old = *days;
     if enabled
         && let Some(pointer) = response.interact_pointer_pos()
-        && (response.clicked() || response.dragged())
+        && (response.is_pointer_button_down_on() || response.clicked() || response.dragged())
     {
         *days = value_from_pointer(pointer).clamp(1, DEFAULT_SHARE_DAYS);
     }
@@ -304,21 +308,28 @@ fn expiry_slider(ui: &mut Ui, days: &mut u8) -> bool {
     });
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
+        let dark = ui.visuals().dark_mode;
         painter.rect_filled(track, crate::theme::pill(), palette.input);
         let x = along(value_after);
         let filled = Rect::from_min_max(track.min, pos2(x, track.max.y));
-        painter.rect_filled(filled, crate::theme::pill(), palette.primary);
+        painter.rect_filled(filled, crate::theme::pill(), palette.brand);
         let center = pos2(x, rect.center().y);
-        let circle = Rect::from_center_size(center, vec2(thumb, thumb));
+        let radius = if response.is_pointer_button_down_on() {
+            thumb / 2.0 - 0.5
+        } else {
+            thumb / 2.0
+        };
+        let circle = Rect::from_center_size(center, vec2(radius * 2.0, radius * 2.0));
+        painter.circle_filled(
+            center + vec2(0.0, 1.0),
+            radius,
+            egui::Color32::from_black_alpha(if dark { 64 } else { 28 }),
+        );
+        painter.circle_filled(center, radius, egui::Color32::WHITE);
+        painter.circle_stroke(center, radius, Stroke::new(HAIRLINE, palette.border));
         if response.has_focus() {
             common::focus_ring(painter, circle, crate::theme::pill(), &palette);
         }
-        painter.circle_filled(center, thumb / 2.0, palette.background);
-        painter.circle_stroke(
-            center,
-            thumb / 2.0,
-            egui::Stroke::new(HAIRLINE, palette.border),
-        );
     }
     *days != old
 }

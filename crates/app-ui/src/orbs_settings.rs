@@ -10,7 +10,9 @@ use egui::{
     Align, Id, Layout, RichText, Sense, TextEdit, Ui, UiBuilder, WidgetInfo, accesskit::Role,
 };
 
-use crate::theme::{BODY_SIZE, SPACE_4, SPACE_12, SPACE_16, SUPPORTING_SIZE, margin};
+use crate::theme::{
+    BODY_SIZE, SPACE_2, SPACE_4, SPACE_12, SPACE_16, SUPPORTING_SIZE, control_sm_radius, margin,
+};
 use crate::{
     ai::alert,
     common::{
@@ -25,7 +27,8 @@ use crate::{
 pub(crate) const STOP_ALL: &str = "Stop all Orbs";
 /// Keep Orbs running's label and its one disclosure.
 pub(crate) const KEEP_RUNNING: &str = "Keep Orbs running";
-pub(crate) const KEEP_RUNNING_LINE: &str = "Runs on Noura's servers when your computers are off.";
+pub(crate) const KEEP_RUNNING_LINE: &str =
+    "Runs on Noura\u{2019}s servers when your computers are off.";
 /// The group's titles.
 const KEEP_GROUP: &str = "Keep running";
 const SKILLS: &str = "Skills";
@@ -86,11 +89,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut OrbsSettingsView) {
                 alert(ui, problem);
             }
             ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new("Suggestions")
-                        .size(BODY_SIZE)
-                        .color(Palette::of(ui.ctx()).foreground),
-                );
+                field_label(ui, "Suggestions");
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if switch(ui, &mut suggestions, "Suggestions", true).changed()
                         && let Err(error) = app.set_ai_suggestions(suggestions)
@@ -122,8 +121,12 @@ fn keep_running(ui: &mut Ui, app: &mut App, view: &mut OrbsSettingsView) {
     crate::settings::card_group(ui, KEEP_GROUP, |ui| {
         let palette = Palette::of(ui.ctx());
         ui.horizontal_top(|ui| {
-            let switch_width = 32.0;
-            let width = (ui.available_width() - switch_width - SPACE_12).max(0.0);
+            let trailing_width = if paid {
+                32.0
+            } else {
+                Btn::new("See plans").size(Size::Sm).measure(ui)
+            };
+            let width = (ui.available_width() - trailing_width - SPACE_12).max(0.0);
             ui.vertical(|ui| {
                 ui.set_width(width);
                 ui.spacing_mut().item_spacing.y = SPACE_4;
@@ -199,13 +202,13 @@ fn runner_dialog(ui: &mut Ui, app: &mut App, view: &mut OrbsSettingsView) {
             ui.set_width(420.0);
             dialog_title(ui, "Add runner");
             ui.add_space(SPACE_12);
-            field_label(ui, "Paste the runner's link");
+            field_label(ui, "Paste the runner\u{2019}s link");
             ui.add(
                 TextEdit::singleline(&mut flow_state.link)
                     .hint_text("https://")
                     .desired_width(f32::INFINITY),
             )
-            .accessible_name("Paste the runner's link");
+            .accessible_name("Paste the runner\u{2019}s link");
             if !flow_state.link.trim().is_empty() {
                 ui.add_space(SPACE_12);
                 ui.label("Check the code matches");
@@ -215,11 +218,8 @@ fn runner_dialog(ui: &mut Ui, app: &mut App, view: &mut OrbsSettingsView) {
             let pressed = dialog_footer(
                 ui,
                 vec![
-                    Btn::new("Cancel").size(Size::Sm),
-                    Btn::new("Approve")
-                        .variant(Variant::Default)
-                        .size(Size::Sm)
-                        .enabled(ready),
+                    Btn::new("Cancel"),
+                    Btn::new("Approve").variant(Variant::Default).enabled(ready),
                 ],
             );
             if pressed[0].clicked() {
@@ -231,6 +231,9 @@ fn runner_dialog(ui: &mut Ui, app: &mut App, view: &mut OrbsSettingsView) {
             }
         });
     });
+    // Escape closes this dialog rather than Settings underneath.
+    crate::escape::keep(ui.ctx(), modal.response.layer_id);
+    // No app-core runner pairing API exists yet; Approve closes the preview flow.
     let _ = app;
     if close || modal.should_close() {
         view.runner_flow = None;
@@ -270,6 +273,7 @@ fn row(
                 ui.set_width(width);
                 ui.spacing_mut().item_spacing.y = SPACE_4;
                 ui.horizontal(|ui| {
+                    let bg = ui.painter().add(egui::Shape::Noop);
                     let name = ui.add(
                         egui::Label::new(
                             RichText::new(&skill.name)
@@ -280,6 +284,26 @@ fn row(
                         .sense(Sense::click()),
                     );
                     name.widget_info(|| WidgetInfo::labeled(Role::Link, true, &skill.name));
+                    if ui.is_rect_visible(name.rect) {
+                        let pad = name.rect.expand2(egui::vec2(SPACE_4, SPACE_2)); // half-step: hover pill around skill link
+                        let corner = control_sm_radius();
+                        if name.is_pointer_button_down_on() {
+                            ui.painter().set(
+                                bg,
+                                egui::Shape::rect_filled(
+                                    pad,
+                                    corner,
+                                    crate::common::mix(palette.accent, palette.foreground, 0.06),
+                                ),
+                            );
+                        } else if name.hovered() {
+                            ui.painter()
+                                .set(bg, egui::Shape::rect_filled(pad, corner, palette.accent));
+                        }
+                        if name.has_focus() {
+                            crate::common::focus_ring(ui.painter(), pad, corner, &palette);
+                        }
+                    }
                     // Where the skill came from.
                     let name = name
                         .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -329,15 +353,23 @@ fn row(
 /// What's wrong with a skill, from its problem, such as `name: invalid`.
 fn problem_line(problem: &str) -> &'static str {
     match problem {
-        "frontmatter: missing" => "SKILL.md has no frontmatter.",
-        "frontmatter: invalid" => "SKILL.md's frontmatter can't be read.",
-        "name: missing" => "SKILL.md has no name.",
-        "name: invalid" => "The name must be lowercase letters, digits and hyphens.",
-        "name: folder_mismatch" => "The name must match the folder.",
-        "description: missing" => "SKILL.md has no description.",
-        "description: invalid" => "The description must be 1 to 1,024 characters.",
-        "files: symlink" => "The skill holds a symlink.",
-        "files: too_large" => "The skill is too large.",
-        _ => "Noura can't read the skill.",
+        "frontmatter: missing" => "SKILL.md has no frontmatter; add a YAML header at the top.",
+        "frontmatter: invalid" => {
+            "Can\u{2019}t read SKILL.md\u{2019}s frontmatter; fix its YAML syntax."
+        }
+        "name: missing" => "SKILL.md has no name; add a name field to its frontmatter.",
+        "name: invalid" => {
+            "Name must use lowercase letters, digits, and hyphens; rename it in SKILL.md."
+        }
+        "name: folder_mismatch" => "Name doesn\u{2019}t match the folder; update one to match.",
+        "description: missing" => {
+            "SKILL.md has no description; add a description field to its frontmatter."
+        }
+        "description: invalid" => {
+            "Description must be 1 to 1,024 characters; shorten or update it in SKILL.md."
+        }
+        "files: symlink" => "Skill contains a symlink; replace it with a regular file.",
+        "files: too_large" => "Skill is too large; remove unused files from its folder.",
+        _ => "Can\u{2019}t read this skill; check its SKILL.md file.",
     }
 }

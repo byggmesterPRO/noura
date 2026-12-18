@@ -142,7 +142,7 @@ pub(crate) fn restart_offer(ui: &mut Ui, app: &mut App) {
 fn alert(ui: &mut Ui, text: &str, palette: &Palette) {
     let builder = UiBuilder::new().accessibility_role(Role::Alert);
     ui.bounded_scope(builder, |ui| {
-        ui.label(RichText::new(text).color(palette.destructive));
+        ui.add(egui::Label::new(RichText::new(text).color(palette.destructive)).wrap());
     });
 }
 

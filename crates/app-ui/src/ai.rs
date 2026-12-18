@@ -188,11 +188,15 @@ fn row(
     response.widget_info(|| egui::WidgetInfo::labeled(Role::Button, true, name));
     ui.ctx()
         .accesskit_node_builder(response.id, |node| node.set_expanded(open));
+    // SPACE_4 inset keeps hover fills concentric (6 px inside 10 px card) and focus halos unclipped.
+    let paint_rect = rect.shrink2(vec2(SPACE_4, SPACE_4));
     // The caret, then More, then the badge, from the row's end.
-    let caret =
-        Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), vec2(16.0, 16.0));
+    let caret = Rect::from_center_size(
+        pos2(paint_rect.right() - 12.0, paint_rect.center().y),
+        vec2(16.0, 16.0),
+    );
     let more_rect = Rect::from_center_size(
-        pos2(caret.left() - 8.0 - 14.0, rect.center().y),
+        pos2(caret.left() - 8.0 - 14.0, paint_rect.center().y),
         vec2(28.0, 28.0),
     );
     let end = if more {
@@ -205,15 +209,15 @@ fn row(
         let corner = control_sm_radius();
         if response.is_pointer_button_down_on() {
             painter.rect_filled(
-                rect,
+                paint_rect,
                 corner,
                 crate::common::mix(palette.control_hover, palette.foreground, 0.04),
             );
         } else if response.hovered() {
-            painter.rect_filled(rect, corner, palette.control_hover);
+            painter.rect_filled(paint_rect, corner, palette.control_hover);
         }
         if response.has_focus() {
-            crate::common::focus_ring(painter, rect, corner, &palette);
+            crate::common::focus_ring(painter, paint_rect, corner, &palette);
         }
         let title = painter.layout_no_wrap(
             name.to_owned(),
@@ -221,7 +225,10 @@ fn row(
             palette.foreground,
         );
         painter.galley(
-            pos2(rect.left() + 8.0, rect.center().y - title.size().y / 2.0),
+            pos2(
+                paint_rect.left() + SPACE_8,
+                paint_rect.center().y - title.size().y / 2.0,
+            ),
             title,
             palette.foreground,
         );
@@ -551,7 +558,7 @@ fn chatgpt_plan(ui: &mut Ui, app: &mut App, status: &ChatGptStatus) {
 /// The notice after your first ChatGPT sign-in, once: Noura now uses
 /// your plan, and where to manage it.
 fn plan_notice(ui: &mut Ui, app: &mut App) {
-    let title = "You're using your ChatGPT plan";
+    let title = "You\u{2019}re using your ChatGPT plan";
     let mut manage = false;
     let mut done = false;
     let modal =
@@ -766,8 +773,8 @@ fn model_rows(ui: &mut Ui, models: &[&AiProviderModel]) -> Option<(String, bool)
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
         // The switch ends where the caret above it does.
-        let switch_left = row_rect.right() - 8.0 - 32.0;
-        let left = row_rect.left() + 8.0 + MODEL_INDENT;
+        let switch_left = row_rect.right() - SPACE_8 - 32.0;
+        let left = row_rect.left() + SPACE_12 + MODEL_INDENT;
         let badge_room = if model.default { 72.0 } else { 0.0 };
         let name = egui::WidgetText::from(RichText::new(&model.name).size(BODY_SIZE)).into_galley(
             &row_ui,
@@ -982,10 +989,14 @@ fn sheet(
             .id_salt("ai-tool-input")
             .max_height(TOOL_INPUT_HEIGHT)
             .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = roles.gap_stack;
-                for detail in &prompt.details {
-                    sheet_detail(ui, detail);
-                }
+                Frame::new()
+                    .inner_margin(margin_xy(SPACE_4, SPACE_4))
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = roles.gap_stack;
+                        for detail in &prompt.details {
+                            sheet_detail(ui, detail);
+                        }
+                    });
             });
     }
     ui.add_space((SPACE_24 - ui.spacing().item_spacing.y).max(SPACE_0));
@@ -1060,9 +1071,20 @@ fn sheet_header(ui: &mut Ui, prompt: &app_core::AiToolPrompt) {
     });
 }
 
+/// Highlight background for marked approval-sheet spans, calibrated for both themes.
+fn mark_bg(ctx: &egui::Context, palette: &Palette) -> egui::Color32 {
+    let alpha = if ctx.theme() == egui::Theme::Dark {
+        0.35
+    } else {
+        0.18
+    };
+    palette.brand.gamma_multiply(alpha)
+}
+
 /// One detail of the call, as [`app_core::AiToolDetail`] describes it.
 fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail) {
     let palette = Palette::of(ui.ctx());
+    let highlight = mark_bg(ui.ctx(), &palette);
     match detail {
         app_core::AiToolDetail::MarkedLink { url, marks } => {
             let font = font(ui.ctx(), BODY_SIZE, Weight::Regular);
@@ -1073,7 +1095,7 @@ fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail) {
                         marks,
                         font,
                         palette.muted_foreground,
-                        palette.current_search_match,
+                        highlight,
                     ))
                     .wrap()
                     .sense(Sense::click()),
@@ -1088,7 +1110,7 @@ fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail) {
         }
         app_core::AiToolDetail::Link(url) => {
             let font = font(ui.ctx(), BODY_SIZE, Weight::Regular);
-            let width = ui.available_width();
+            let width = ui.available_width().max(0.0);
             let shown = middle_cut(url, |text| {
                 ui.painter()
                     .layout_no_wrap(text.to_owned(), font.clone(), palette.muted_foreground)
@@ -1146,7 +1168,7 @@ fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail) {
                             marks,
                             monospace,
                             palette.foreground,
-                            palette.current_search_match,
+                            highlight,
                         ))
                         .wrap(),
                     )
@@ -1164,7 +1186,7 @@ fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail) {
                     marks,
                     font,
                     palette.foreground,
-                    palette.current_search_match,
+                    highlight,
                 ))
                 .wrap(),
             )
@@ -1193,7 +1215,7 @@ fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail) {
                         marks,
                         font,
                         palette.foreground,
-                        palette.current_search_match,
+                        highlight,
                     ))
                     .wrap(),
                 )
@@ -1354,7 +1376,8 @@ fn allow_button(ui: &mut Ui, choices: &[(ApprovalScope, String)]) -> Option<Appr
         let painter = ui.painter();
         let corner = control_radius();
         painter.rect_filled(rect, corner, palette.primary);
-        let lighter = palette.primary_foreground.gamma_multiply(0.15);
+        let hover_tint = palette.primary_foreground.gamma_multiply(0.15);
+        let press_tint = palette.primary_foreground.gamma_multiply(0.28);
         let (start, end) = (
             egui::CornerRadius {
                 ne: 0,
@@ -1367,11 +1390,15 @@ fn allow_button(ui: &mut Ui, choices: &[(ApprovalScope, String)]) -> Option<Appr
                 ..corner
             },
         );
-        if allow.hovered() {
-            painter.rect_filled(left, start, lighter);
+        if allow.is_pointer_button_down_on() {
+            painter.rect_filled(left, start, press_tint);
+        } else if allow.hovered() {
+            painter.rect_filled(left, start, hover_tint);
         }
-        if more.hovered() || open {
-            painter.rect_filled(right, end, lighter);
+        if more.is_pointer_button_down_on() {
+            painter.rect_filled(right, end, press_tint);
+        } else if more.hovered() || open {
+            painter.rect_filled(right, end, hover_tint);
         }
         let font = font(ui.ctx(), BODY_SIZE, Weight::Medium);
         painter.text(
