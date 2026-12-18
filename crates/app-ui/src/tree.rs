@@ -23,15 +23,15 @@ use crate::{
     common::NodeBounds,
     icons,
     theme::{
-        HAIRLINE, ICON_SMALL, Palette, SIDEBAR_SIZE, SPACE_4, SPACE_8, SPACE_12, SUPPORTING_SIZE,
-        control_radius, control_sm_radius,
+        HAIRLINE, ICON_SMALL, ICON_XS, Palette, SIDEBAR_SIZE, SPACE_4, SPACE_8, SPACE_12,
+        SUPPORTING_SIZE, control_radius, control_sm_radius,
     },
 };
 
 /// The height of one row.
 pub const ROW_HEIGHT: f32 = crate::theme::ROW_HEIGHT;
 /// The caret before a section's title.
-const HEADING_CARET: f32 = 12.0;
+const HEADING_CARET: f32 = ICON_XS;
 const INDENT: f32 = 12.0;
 
 /// What the tree remembers between frames.
@@ -272,7 +272,7 @@ fn icon_button(ui: &mut Ui, label: &str, icon: icons::Icon) -> Response {
         if response.has_focus() {
             crate::common::focus_ring(painter, rect, corner, &palette);
         }
-        let square = Rect::from_center_size(rect.center(), vec2(16.0, 16.0));
+        let square = Rect::from_center_size(rect.center(), vec2(ICON_SMALL, ICON_SMALL));
         icons::paint(painter, icon, square, palette.muted_foreground, false);
     }
     response.on_hover_text(label)

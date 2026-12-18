@@ -25,16 +25,17 @@ use app_core::{
     PluginMove, SortOrder, Target, ViewKind, ViewNode,
 };
 use egui::{
-    Align2, Color32, CornerRadius, Event, EventFilter, FontId, Id, Key, Modifiers, Pos2, Rect,
-    Response, Sense, Shape, Stroke, StrokeKind, TextWrapMode, Ui, UiBuilder, WidgetInfo,
-    WidgetText,
+    Align2, Color32, Event, EventFilter, FontId, Id, Key, Modifiers, Pos2, Rect, Response, Sense,
+    Shape, Stroke, StrokeKind, TextWrapMode, Ui, UiBuilder, WidgetInfo, WidgetText,
     accesskit::{Action, HasPopup, Role, SortDirection},
     pos2, vec2,
 };
 
 use super::{Kit, drag, menu};
 use crate::common::{NodeBounds, mix};
-use crate::theme::{BODY_SIZE, HAIRLINE, Palette, SPACE_16, SUPPORTING_SIZE, control_sm_radius};
+use crate::theme::{
+    BODY_SIZE, HAIRLINE, ICON_SMALL, Palette, SPACE_16, SUPPORTING_SIZE, control_sm_radius,
+};
 
 /// The height of a row and of a table's header.
 pub(super) const ROW_HEIGHT: f32 = 28.0;
@@ -1005,7 +1006,7 @@ fn checkbox(
     response.clicked()
 }
 
-/// Paint a 16 px checkbox square with 4 px corners, filled with `color`
+/// Paint a 16 px checkbox square with 6 px corners, filled with `color`
 /// or `palette.brand` when checked and crisp hover / pointer-down states.
 pub(super) fn paint_checkbox_box(
     ui: &Ui,
@@ -1016,7 +1017,7 @@ pub(super) fn paint_checkbox_box(
     palette: &Palette,
 ) {
     let painter = ui.painter();
-    let corner = CornerRadius::same(4);
+    let corner = control_sm_radius();
     let pressed = response.is_pointer_button_down_on();
     let hovered = response.hovered();
     if response.has_focus() {
@@ -1143,7 +1144,7 @@ fn more_button(
             row_fill
         };
         painter.rect_filled(button, control_sm_radius(), fill);
-        let square = Rect::from_center_size(button.center(), vec2(16.0, 16.0));
+        let square = Rect::from_center_size(button.center(), vec2(ICON_SMALL, ICON_SMALL));
         crate::icons::paint(
             painter,
             crate::icons::MORE,

@@ -24,8 +24,8 @@ use egui::{
 };
 
 use crate::theme::{
-    BODY_SIZE, HAIRLINE, Palette, SPACE_4, SPACE_8, SPACE_12, SPACE_24, TITLE_SIZE, card_radius,
-    control_sm_radius, margin, margin_xy, tracking,
+    BODY_SIZE, HAIRLINE, LARGE_TITLE_SIZE, Palette, SPACE_4, SPACE_8, SPACE_12, SPACE_24,
+    SUBHEADING_SIZE, TITLE_SIZE, card_radius, control_sm_radius, margin, margin_xy, tracking,
 };
 
 /// The deepest that quotes and lists nest before their content shows as
@@ -274,8 +274,8 @@ fn draw_block(ui: &mut Ui, block: &Block, first: bool, clicked: &mut Option<Stri
                 ui.add_space(if *level == 1 { SPACE_12 } else { SPACE_8 });
             }
             let size = match level {
-                1 => TITLE_SIZE + 6.0,
-                2 => TITLE_SIZE + 2.0,
+                1 => LARGE_TITLE_SIZE,
+                2 => SUBHEADING_SIZE,
                 _ => TITLE_SIZE,
             };
             draw_runs(ui, runs, size, true, false, clicked);

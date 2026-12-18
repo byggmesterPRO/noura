@@ -13,7 +13,7 @@ use crate::{
     NouraUi,
     common::{self, Btn, NodeBounds, Size, Variant},
     icons,
-    theme::{BODY_SIZE, LARGE_TITLE_SIZE, Palette, SUPPORTING_SIZE, Weight, font},
+    theme::{BODY_SIZE, ICON, LARGE_TITLE_SIZE, Palette, SUPPORTING_SIZE, Weight, font},
 };
 
 const WIDTH: f32 = 512.0 - 96.0;
@@ -55,7 +55,7 @@ fn contents(state: &mut NouraUi, ui: &mut Ui, problem: Option<&str>) {
             Stroke::new(HAIRLINE, palette.border),
             StrokeKind::Inside,
         );
-        let glyph = egui::Rect::from_center_size(rect.center(), vec2(20.0, 20.0));
+        let glyph = egui::Rect::from_center_size(rect.center(), vec2(ICON, ICON));
         icons::paint(ui.painter(), icon, glyph, palette.foreground, false);
         ui.add_space(SPACE_8);
         ui.label(crate::theme::text(

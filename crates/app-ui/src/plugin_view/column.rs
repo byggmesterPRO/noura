@@ -10,8 +10,8 @@ use crate::{
     common::{NodeBounds, mix},
     icons,
     theme::{
-        BODY_SIZE, HAIRLINE, Palette, SPACE_4, SUPPORTING_SIZE, TITLE_SIZE, Weight, control_radius,
-        control_sm_radius, font, pill,
+        BODY_SIZE, HAIRLINE, ICON_SMALL, ICON_XS, Palette, SPACE_4, SUPPORTING_SIZE, TITLE_SIZE,
+        Weight, control_radius, control_sm_radius, font, pill,
     },
 };
 
@@ -196,7 +196,7 @@ pub(crate) fn header_with_icon(
                 x += count_width;
             }
             if let Some(caret) = caret {
-                let square = Rect::from_center_size(pos2(x + 6.0 + 6.0, y), vec2(12.0, 12.0));
+                let square = Rect::from_center_size(pos2(x + 6.0 + 6.0, y), vec2(ICON_XS, ICON_XS));
                 let color = if pressed {
                     palette.foreground.gamma_multiply(0.75)
                 } else if hovered {
@@ -282,7 +282,8 @@ pub(super) fn link_row(ui: &mut Ui, node: &ViewNode, parts: &RowParts, kit: &mut
         };
         if let Some(state) = parts.state {
             let (icon, color) = mark(ui.ctx(), state, &palette);
-            let square = Rect::from_center_size(pos2(left + 8.0, first_line), vec2(16.0, 16.0));
+            let square =
+                Rect::from_center_size(pos2(left + 8.0, first_line), vec2(ICON_SMALL, ICON_SMALL));
             if state == ActivityState::Running {
                 crate::common::paint_spinner(ui, square, color);
             } else {

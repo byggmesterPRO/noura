@@ -30,8 +30,8 @@ use egui::{
 use super::{Kit, boxed};
 use crate::common::{self, NodeBounds, mix, primary_button};
 use crate::theme::{
-    BODY_SIZE, HAIRLINE, Palette, ROW_HEIGHT, SPACE_4, SPACE_8, SPACE_12, Weight, font, margin_xy,
-    popover_frame, spacing,
+    BODY_SIZE, HAIRLINE, ICON_XS, Palette, ROW_HEIGHT, SPACE_4, SPACE_8, SPACE_12, Weight, font,
+    margin_xy, popover_frame, spacing,
 };
 
 /// What an input remembers between frames, in egui's memory under its ID.
@@ -282,7 +282,7 @@ fn picker_at(
     let palette = crate::theme::Palette::of(ui.ctx());
     let caret = egui::Rect::from_center_size(
         egui::pos2(trigger.rect.right() - 16.0, trigger.rect.center().y),
-        vec2(12.0, 12.0),
+        vec2(ICON_XS, ICON_XS),
     );
     crate::icons::paint(
         ui.painter(),

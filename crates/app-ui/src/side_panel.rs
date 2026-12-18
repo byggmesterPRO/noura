@@ -22,7 +22,7 @@ use crate::{
     common::{self, Btn, NodeBounds, Size, Variant, muted},
     icons,
     tab_bar::{BAR_HEIGHT, Look, Shown, draw_tab},
-    theme::{Palette, SIDEBAR_SIZE, Weight, font},
+    theme::{ICON_SMALL, ICON_XS, Palette, SIDEBAR_SIZE, Weight, font},
     workspace,
 };
 
@@ -391,7 +391,7 @@ fn add_button(ui: &mut Ui, app: &mut App) {
     icons::paint(
         ui.painter(),
         icons::PLUS,
-        Rect::from_center_size(rect.center(), vec2(14.0, 14.0)),
+        Rect::from_center_size(rect.center(), vec2(ICON_SMALL, ICON_SMALL)),
         color,
         false,
     );
@@ -665,7 +665,7 @@ fn draw_browser_row(ui: &mut Ui, row: &SideFileRow, selected: bool, palette: &Pa
     };
     let icon_rect = Rect::from_center_size(
         pos2(inner.left() + indent + 6.0, inner.center().y),
-        vec2(12.0, 12.0),
+        vec2(ICON_XS, ICON_XS),
     );
     icons::paint(ui.painter(), icon, icon_rect, icon_color, false);
 

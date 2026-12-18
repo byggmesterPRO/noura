@@ -16,8 +16,8 @@ use egui::{RichText, TextEdit, Ui};
 
 use crate::FolderPicker;
 use crate::common::{Btn, Size, Variant, description, field_label, primary_button};
+use crate::theme::LARGE_TITLE_SIZE;
 use crate::theme::SPACE_8;
-use crate::theme::TITLE_SIZE;
 
 /// What the section remembers between frames.
 #[derive(Default)]
@@ -53,7 +53,7 @@ fn code(ui: &mut Ui, code: &str) {
     ui.add(
         egui::Label::new(
             RichText::new(code)
-                .size(TITLE_SIZE * 1.4)
+                .size(LARGE_TITLE_SIZE)
                 .monospace()
                 .strong(),
         )

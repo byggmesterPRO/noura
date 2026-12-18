@@ -18,7 +18,7 @@ use crate::{
     platform_metrics::{MAC_WINDOW_BUTTON_FIRST_CENTER, MAC_WINDOW_BUTTON_PITCH},
     theme::{
         HAIRLINE, ICON as ICON_SIZE, Palette, RAIL_ITEM as ITEM_SIZE, SPACE_0, SPACE_4, SPACE_8,
-        SUPPORTING_SIZE, Weight, anim_time, contrast_ink, control_radius, font, pill,
+        SUPPORTING_SIZE, TITLE_SIZE, Weight, anim_time, contrast_ink, control_radius, font, pill,
     },
 };
 
@@ -99,7 +99,7 @@ fn paint_symbol(
         rect.center(),
         Align2::CENTER_CENTER,
         letter,
-        FontId::proportional(16.0),
+        FontId::proportional(TITLE_SIZE),
         color,
     );
 }

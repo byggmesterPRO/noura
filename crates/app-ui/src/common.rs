@@ -15,7 +15,7 @@ use crate::theme::{
 use crate::{
     NouraUi,
     icons::{self, Icon},
-    theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font, pill, radius},
+    theme::{BODY_SIZE, ICON, ICON_SMALL, Palette, SUPPORTING_SIZE, Weight, font, pill, radius},
 };
 
 /// Gives a container's AccessKit node its place on screen, with
@@ -169,8 +169,12 @@ pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
                     ui.set_width(TOAST_WIDTH - 2.0 * SPACE_16);
                     ui.horizontal_top(|ui| {
                         ui.spacing_mut().item_spacing.x = crate::theme::spacing(ui.ctx()).gap_icon;
-                        let (rect, _) = ui.allocate_exact_size(vec2(16.0, 20.0), Sense::hover());
-                        let square = egui::Rect::from_center_size(rect.center(), vec2(16.0, 16.0));
+                        let (rect, _) =
+                            ui.allocate_exact_size(vec2(ICON_SMALL, 20.0), Sense::hover());
+                        let square = egui::Rect::from_center_size(
+                            rect.center(),
+                            vec2(ICON_SMALL, ICON_SMALL),
+                        );
                         icons::paint(ui.painter(), icon, square, icon_color, false);
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y =
@@ -277,7 +281,7 @@ impl Size {
     }
 
     fn icon_size(self) -> f32 {
-        16.0
+        ICON_SMALL
     }
 }
 
@@ -1006,7 +1010,7 @@ pub(crate) fn empty_state_with(
                 Stroke::new(HAIRLINE, palette.border),
                 egui::StrokeKind::Inside,
             );
-            let square = egui::Rect::from_center_size(rect.center(), vec2(20.0, 20.0));
+            let square = egui::Rect::from_center_size(rect.center(), vec2(ICON, ICON));
             icons::paint(ui.painter(), icon, square, palette.foreground, false);
             ui.add_space(SPACE_8);
         }
@@ -1073,7 +1077,7 @@ pub(crate) fn link_item(ui: &mut Ui, title: &str, url: &str) -> Response {
         );
         let square = egui::Rect::from_center_size(
             egui::pos2(rect.right() - 14.0 - 8.0, rect.center().y),
-            vec2(16.0, 16.0),
+            vec2(ICON_SMALL, ICON_SMALL),
         );
         icons::paint(
             painter,
@@ -1379,7 +1383,7 @@ fn menu_row(
         if checked {
             let square = egui::Rect::from_center_size(
                 egui::pos2(rect.right() - 16.0, rect.center().y),
-                vec2(16.0, 16.0),
+                vec2(ICON_SMALL, ICON_SMALL),
             );
             icons::paint(painter, icons::CHECK, square, palette.foreground, false);
         }

@@ -23,7 +23,7 @@ use crate::{
     },
     icons::{self, Icon},
     plugins::status_badge,
-    theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font},
+    theme::{BODY_SIZE, ICON_SMALL, ICON_XS, Palette, SUPPORTING_SIZE, Weight, font},
 };
 
 /// What the Speech section remembers between frames.
@@ -213,7 +213,7 @@ fn speed_meter(ui: &mut Ui, speed: Option<u8>) {
 /// A small icon that reads as `label`, with `label` on hover.
 fn tag(ui: &mut Ui, icon: Icon, label: &str) {
     let palette = Palette::of(ui.ctx());
-    let (rect, response) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(vec2(ICON_SMALL, ICON_SMALL), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::Image, true, label));
     icons::paint(ui.painter(), icon, rect, palette.muted_foreground, false);
     response.on_hover_text(label);
@@ -338,10 +338,10 @@ fn model_row(ui: &mut Ui, row: &SpeechModelRow, languages: &[String], action: &m
                                     extras += badge_text.size().x + SPACE_16 + gap;
                                 }
                                 if row.streaming {
-                                    extras += 14.0 + gap;
+                                    extras += ICON_SMALL + gap;
                                 }
                                 if row.translation {
-                                    extras += 14.0 + gap;
+                                    extras += ICON_SMALL + gap;
                                 }
                                 let name_max = (ui.available_width() - extras).max(0.0);
                                 let name =
@@ -566,7 +566,7 @@ fn title_row(ui: &mut Ui, app: &mut App) -> Option<Result<(), app_core::AppError
             let palette = Palette::of(ui.ctx());
             let caret = egui::Rect::from_center_size(
                 egui::pos2(trigger.rect.right() - SPACE_16, trigger.rect.center().y),
-                vec2(12.0, 12.0),
+                vec2(ICON_XS, ICON_XS),
             );
             icons::paint(
                 ui.painter(),

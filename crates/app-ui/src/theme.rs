@@ -316,10 +316,12 @@ pub fn anim_time(ctx: &egui::Context, seconds: f32) -> f32 {
     }
 }
 
-/// The UI type scale: supporting (12 px), body (14 px) and title (16 px).
+/// The UI type scale: supporting (12 px), body (14 px), title (16 px) and
+/// subheading (18 px).
 pub const SUPPORTING_SIZE: f32 = 12.0;
 pub const BODY_SIZE: f32 = 14.0;
 pub const TITLE_SIZE: f32 = 16.0;
+pub const SUBHEADING_SIZE: f32 = 18.0;
 
 /// The rows of the sidebar's lists, the file tree's included: a step
 /// under body text, as the system's own sidebars set theirs, so the
@@ -460,7 +462,8 @@ pub const RAIL_WIDTH: f32 = 48.0;
 pub const RAIL_ITEM: f32 = 32.0;
 /// The side of an icon button in the title bar row.
 pub const TITLE_BUTTON: f32 = 32.0;
-/// The two icon sizes.
+/// The three icon sizes.
+pub const ICON_XS: f32 = 12.0;
 pub const ICON_SMALL: f32 = 16.0;
 pub const ICON: f32 = 20.0;
 

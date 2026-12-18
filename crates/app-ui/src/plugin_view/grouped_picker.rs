@@ -27,7 +27,7 @@ use crate::theme::{
 use crate::{
     common::{self, NodeBounds, mix},
     icons,
-    theme::{BODY_SIZE, MENU_ROW, Palette, SUPPORTING_SIZE, Weight, font},
+    theme::{BODY_SIZE, ICON_SMALL, ICON_XS, MENU_ROW, Palette, SUPPORTING_SIZE, Weight, font},
 };
 
 /// How wide the popup is, its frame included.
@@ -235,7 +235,7 @@ fn first_chosen(parts: &Parts) -> usize {
 /// and cuts a long label short to fit its row.
 fn trigger(ui: &mut Ui, text: &str) -> Response {
     let palette = Palette::of(ui.ctx());
-    let (pad, caret, gap) = (12.0, 12.0, 6.0);
+    let (pad, caret, gap) = (12.0, ICON_XS, 6.0);
     let room = (ui.available_width() - pad * 2.0 - caret - gap).max(24.0);
     let galley = line(ui, text, font(ui.ctx(), BODY_SIZE, Weight::Medium), room);
     let width = pad + galley.size().x + gap + caret + pad - 2.0;
@@ -319,7 +319,7 @@ fn body(ui: &mut Ui, id: Id, search: &mut Search, parts: &Parts) -> Outcome {
         .inner;
     let glass = Rect::from_center_size(
         pos2(field.rect.left() + 16.0, field.rect.center().y),
-        vec2(16.0, 16.0),
+        vec2(ICON_SMALL, ICON_SMALL),
     );
     icons::paint(
         ui.painter(),
@@ -596,8 +596,10 @@ fn option_row(ui: &mut Ui, picker: Id, row: &Row, at: (usize, usize)) -> Respons
         }
     }
     if row.chosen {
-        let square =
-            Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), vec2(16.0, 16.0));
+        let square = Rect::from_center_size(
+            pos2(rect.right() - 16.0, rect.center().y),
+            vec2(ICON_SMALL, ICON_SMALL),
+        );
         icons::paint(
             ui.painter(),
             icons::CHECK,

@@ -11,7 +11,7 @@ use egui::{Layout, RichText, Ui, UiBuilder, accesskit::Role, vec2};
 use crate::{
     ai::alert,
     common::{self, Btn, NodeBounds, Size, Variant},
-    theme::{BODY_SIZE, Palette, SPACE_4, SPACE_12, SUPPORTING_SIZE},
+    theme::{BODY_SIZE, ICON_XS, Palette, SPACE_4, SPACE_12, SUPPORTING_SIZE},
 };
 
 /// The switches' labels, which name them for screen readers.
@@ -138,7 +138,7 @@ fn runs_on(ui: &mut Ui, shown: &OrbCapabilities) -> Option<CapabilityChoice> {
             let trigger = button.width(width).show(ui);
             let caret = egui::Rect::from_center_size(
                 egui::pos2(trigger.rect.right() - 16.0, trigger.rect.center().y),
-                vec2(12.0, 12.0),
+                vec2(ICON_XS, ICON_XS),
             );
             crate::icons::paint(
                 ui.painter(),

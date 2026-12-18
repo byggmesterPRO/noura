@@ -27,7 +27,9 @@ use crate::{
     FolderPicker,
     common::{Btn, NodeBounds, Size, Variant, description, muted, section_card},
     icons,
-    theme::{BODY_SIZE, LARGE_TITLE_SIZE, Palette, SUPPORTING_SIZE, Weight, font},
+    theme::{
+        BODY_SIZE, ICON, ICON_SMALL, LARGE_TITLE_SIZE, Palette, SUPPORTING_SIZE, Weight, font,
+    },
 };
 
 /// What the install dialog remembers between frames.
@@ -189,7 +191,7 @@ fn list_row(ui: &mut Ui, app: &mut App, row: &PluginRow, workspace_open: bool) -
                     }
                     let icon = egui::Rect::from_center_size(
                         egui::pos2(rect.left() + 18.0, rect.center().y),
-                        egui::vec2(20.0, 20.0),
+                        egui::vec2(ICON, ICON),
                     );
                     icons::paint(
                         painter,
@@ -212,7 +214,7 @@ fn list_row(ui: &mut Ui, app: &mut App, row: &PluginRow, workspace_open: bool) -
                     );
                     let caret = egui::Rect::from_center_size(
                         egui::pos2(rect.right() - 8.0, rect.center().y),
-                        egui::vec2(16.0, 16.0),
+                        egui::vec2(ICON_SMALL, ICON_SMALL),
                     );
                     icons::paint(
                         painter,
@@ -270,7 +272,7 @@ fn details_page(
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = SPACE_16;
         let (rect, _) = ui.allocate_exact_size(egui::vec2(44.0, 44.0), egui::Sense::hover());
-        let icon = egui::Rect::from_center_size(rect.center(), egui::vec2(20.0, 20.0));
+        let icon = egui::Rect::from_center_size(rect.center(), egui::vec2(ICON, ICON));
         icons::paint(
             ui.painter(),
             plugin_icon(row),

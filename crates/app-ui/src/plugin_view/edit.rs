@@ -32,7 +32,10 @@ use crate::{
     common::{self, Btn, Size, Variant, mix},
     dates::DateNames,
     icons,
-    theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, TITLE_SIZE, Weight, font, plugin_color},
+    theme::{
+        BODY_SIZE, ICON_SMALL, ICON_XS, Palette, SUBHEADING_SIZE, SUPPORTING_SIZE, Weight, font,
+        plugin_color,
+    },
 };
 
 /// What editable text remembers between frames, in egui's memory under
@@ -76,7 +79,7 @@ pub(super) fn editable(
         EditableStyle::Title => (
             TextEdit::singleline(&mut draft.text).font(font(
                 ui.ctx(),
-                TITLE_SIZE + 2.0,
+                SUBHEADING_SIZE,
                 Weight::Semibold,
             )),
             margin_xy(SPACE_6, SPACE_4), // half-step: a title field's padding
@@ -149,8 +152,10 @@ pub(super) fn editable(
     };
     ui.painter().set(fill, shape);
     if style == EditableStyle::Add {
-        let icon =
-            Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), Vec2::splat(16.0));
+        let icon = Rect::from_center_size(
+            pos2(rect.left() + 16.0, rect.center().y),
+            Vec2::splat(ICON_SMALL),
+        );
         icons::paint(
             ui.painter(),
             icons::PLUS,
@@ -170,7 +175,8 @@ pub(super) fn editable(
         // Beside the text's row, which sits at the top of the field.
         let row = ui.fonts_mut(|fonts| fonts.row_height(&FontId::proportional(BODY_SIZE)));
         let middle = rect.top() + f32::from(margin.top) + row / 2.0;
-        let square = Rect::from_center_size(pos2(rect.left() + 15.0, middle), Vec2::splat(14.0));
+        let square =
+            Rect::from_center_size(pos2(rect.left() + 15.0, middle), Vec2::splat(ICON_SMALL));
         icons::paint(ui.painter(), icon, square, color, false);
     }
     let escaped = ui.input(|input| input.key_pressed(Key::Escape));
@@ -301,7 +307,10 @@ fn chip(ui: &mut Ui, mark: Option<&Mark>, text: &str, muted: bool, caret: bool) 
         };
         let mut x = rect.left() + 8.0;
         if let Some(mark) = mark {
-            let square = Rect::from_center_size(pos2(x + 7.0, rect.center().y), Vec2::splat(14.0));
+            let square = Rect::from_center_size(
+                pos2(x + ICON_SMALL / 2.0, rect.center().y),
+                Vec2::splat(ICON_SMALL),
+            );
             match mark {
                 Mark::Icon(icon) => icons::paint(painter, *icon, square, color, false),
                 Mark::Flag(flag) => paint_flag(painter, square, *flag),
@@ -313,7 +322,7 @@ fn chip(ui: &mut Ui, mark: Option<&Mark>, text: &str, muted: bool, caret: bool) 
         if caret {
             let square = Rect::from_center_size(
                 pos2(rect.right() - 8.0 - 6.0, rect.center().y),
-                Vec2::splat(12.0),
+                Vec2::splat(ICON_XS),
             );
             icons::paint(
                 painter,
@@ -801,7 +810,10 @@ fn option_row(ui: &mut Ui, option: &PickerOption, on: bool) -> Response {
         }
         let mut x = rect.left() + 8.0;
         if let Some(color) = option.color {
-            let square = Rect::from_center_size(pos2(x + 7.0, rect.center().y), Vec2::splat(14.0));
+            let square = Rect::from_center_size(
+                pos2(x + ICON_SMALL / 2.0, rect.center().y),
+                Vec2::splat(ICON_SMALL),
+            );
             paint_flag(painter, square, plugin_color(ui.ctx(), color));
             x += 22.0;
         }
@@ -820,7 +832,7 @@ fn option_row(ui: &mut Ui, option: &PickerOption, on: bool) -> Response {
         if on {
             let square = Rect::from_center_size(
                 pos2(rect.right() - 14.0, rect.center().y),
-                Vec2::splat(14.0),
+                Vec2::splat(ICON_SMALL),
             );
             icons::paint(painter, icons::CHECK, square, palette.foreground, false);
         }

@@ -12,8 +12,8 @@ use crate::{
     common::NodeBounds,
     icons,
     theme::{
-        BODY_SIZE, LARGE_TITLE_SIZE, PERIOD_TITLE_SIZE, Palette, SUPPORTING_SIZE, TITLE_SIZE,
-        Weight, text as themed_text,
+        BODY_SIZE, ICON_SMALL, LARGE_TITLE_SIZE, PERIOD_TITLE_SIZE, Palette, SUBHEADING_SIZE,
+        SUPPORTING_SIZE, Weight, text as themed_text,
     },
 };
 
@@ -69,7 +69,8 @@ pub(super) fn heading(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             ui.set_min_height(height);
             ui.spacing_mut().item_spacing.x = crate::theme::spacing(ui.ctx()).gap_inline;
             if let Some(symbol) = symbol.filter(|_| !page) {
-                let (rect, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+                let (rect, _) =
+                    ui.allocate_exact_size(vec2(ICON_SMALL, ICON_SMALL), Sense::hover());
                 icons::paint(
                     ui.painter(),
                     icon(symbol),
@@ -81,7 +82,7 @@ pub(super) fn heading(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             // A heading in a popover is its title, as large as an
             // editable title. Every page header shares LARGE_TITLE_SIZE.
             let (size, weight) = if kit.in_popover {
-                (TITLE_SIZE + 2.0, Weight::Semibold)
+                (SUBHEADING_SIZE, Weight::Semibold)
             } else if period {
                 (PERIOD_TITLE_SIZE, Weight::Semibold)
             } else if page {
@@ -119,11 +120,13 @@ pub(super) fn heading(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                 );
                 controls(&mut end, node, page, kit);
                 let room = (row.width() - end.min_rect().width() - SPACE_16).max(0.0);
+                let top_pad = ((row_height - block_height) * 0.5).max(0.0);
                 ui.scope(|ui| {
                     ui.set_width(room);
                     ui.set_max_width(room);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.add_space(top_pad);
                         ui.add(egui::Label::new(title).truncate());
                         if let Some(detail) = detail {
                             ui.add(

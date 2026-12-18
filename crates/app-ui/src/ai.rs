@@ -30,7 +30,7 @@ use crate::{
     common::{Btn, NodeBounds, Size, Variant, badge, section_card},
     icons,
     plugins::status_badge,
-    theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font},
+    theme::{BODY_SIZE, ICON_SMALL, Palette, SUPPORTING_SIZE, Weight, font},
 };
 
 /// The height of a provider's row.
@@ -193,7 +193,7 @@ fn row(
     // The caret, then More, then the badge, from the row's end.
     let caret = Rect::from_center_size(
         pos2(paint_rect.right() - 12.0, paint_rect.center().y),
-        vec2(16.0, 16.0),
+        vec2(ICON_SMALL, ICON_SMALL),
     );
     let more_rect = Rect::from_center_size(
         pos2(caret.left() - 8.0 - 14.0, paint_rect.center().y),
@@ -285,7 +285,8 @@ pub(crate) fn key_field(
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
                 let palette = Palette::of(ui.ctx());
-                let (rect, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+                let (rect, _) =
+                    ui.allocate_exact_size(vec2(ICON_SMALL, ICON_SMALL), Sense::hover());
                 icons::paint(
                     ui.painter(),
                     icons::KEY,

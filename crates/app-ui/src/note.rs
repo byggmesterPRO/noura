@@ -25,7 +25,7 @@ use crate::theme::{
 };
 use crate::{
     common::{Btn, NodeBounds, Size, Variant, muted, status_callout},
-    theme::{Palette, SUPPORTING_SIZE, TITLE_SIZE},
+    theme::{ICON_SMALL, Palette, SUPPORTING_SIZE, TITLE_SIZE},
 };
 
 /// The height of the line the note's name sits on.
@@ -800,10 +800,14 @@ fn banner(
                     ui.set_width(ui.available_width());
                     ui.horizontal_top(|ui| {
                         ui.spacing_mut().item_spacing.x = crate::theme::spacing(ui.ctx()).gap_icon;
-                        let (rect, _) =
-                            ui.allocate_exact_size(egui::vec2(16.0, 20.0), egui::Sense::hover());
-                        let icon =
-                            egui::Rect::from_center_size(rect.center(), egui::vec2(16.0, 16.0));
+                        let (rect, _) = ui.allocate_exact_size(
+                            egui::vec2(ICON_SMALL, 20.0),
+                            egui::Sense::hover(),
+                        );
+                        let icon = egui::Rect::from_center_size(
+                            rect.center(),
+                            egui::vec2(ICON_SMALL, ICON_SMALL),
+                        );
                         crate::icons::paint(
                             ui.painter(),
                             crate::icons::WARNING,

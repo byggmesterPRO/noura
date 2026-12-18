@@ -31,8 +31,8 @@ use egui::{
 
 use crate::common::NodeBounds;
 use crate::theme::{
-    BODY_SIZE, HAIRLINE, ICON_SMALL, Palette, ROW_HEIGHT, SPACE_0, SPACE_4, SPACE_6, SPACE_12,
-    Spacing, control_radius, control_sm_radius,
+    BODY_SIZE, HAIRLINE, ICON_SMALL, ICON_XS, Palette, ROW_HEIGHT, SPACE_0, SPACE_4, SPACE_6,
+    SPACE_12, Spacing, control_radius, control_sm_radius,
 };
 
 /// The height of the tab bar.
@@ -871,7 +871,7 @@ pub(crate) fn draw_tab(
             } else if close.hovered() {
                 painter.rect_filled(*close_rect, control_sm_radius(), palette.accent);
             }
-            let cross = Rect::from_center_size(close_rect.center(), vec2(14.0, 14.0));
+            let cross = Rect::from_center_size(close_rect.center(), vec2(ICON_XS, ICON_XS));
             crate::icons::paint(painter, crate::icons::CLOSE, cross, color, false);
         }
     }

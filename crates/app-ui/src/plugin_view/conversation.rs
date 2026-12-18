@@ -24,7 +24,7 @@ use crate::theme::{
 use crate::{
     common::{Btn, NodeBounds, Size, Variant, mix},
     icons, markdown,
-    theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font, pill},
+    theme::{BODY_SIZE, ICON_SMALL, ICON_XS, Palette, SUPPORTING_SIZE, Weight, font, pill},
 };
 
 /// The widest a conversation's column runs, as in the chat apps it
@@ -268,7 +268,8 @@ fn messages_area(
             if response.has_focus() {
                 crate::common::focus_ring(painter, paint_rect, pill(), &palette);
             }
-            let icon_rect = Rect::from_center_size(paint_rect.center(), vec2(16.0, 16.0));
+            let icon_rect =
+                Rect::from_center_size(paint_rect.center(), vec2(ICON_SMALL, ICON_SMALL));
             icons::paint(
                 painter,
                 icons::CARET_DOWN,
@@ -392,7 +393,8 @@ pub(super) fn message(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             if let Some(warning) = warning {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = crate::theme::spacing(ui.ctx()).gap_icon;
-                    let (rect, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+                    let (rect, _) =
+                        ui.allocate_exact_size(vec2(ICON_SMALL, ICON_SMALL), Sense::hover());
                     icons::paint(
                         ui.painter(),
                         icons::WARNING,
@@ -546,7 +548,10 @@ pub(super) fn activity(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             crate::common::focus_ring(painter, rect, control_sm_radius(), &palette);
         }
         let mut x = rect.left() + 8.0;
-        let square = Rect::from_center_size(pos2(x + 7.0, rect.center().y), vec2(14.0, 14.0));
+        let square = Rect::from_center_size(
+            pos2(x + ICON_SMALL / 2.0, rect.center().y),
+            vec2(ICON_SMALL, ICON_SMALL),
+        );
         if *state == ActivityState::Running {
             crate::common::paint_spinner(ui, square, color);
         } else {
@@ -584,7 +589,8 @@ pub(super) fn activity(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             } else {
                 icons::CARET_RIGHT
             };
-            let square = Rect::from_center_size(pos2(x + 6.0, rect.center().y), vec2(12.0, 12.0));
+            let square =
+                Rect::from_center_size(pos2(x + 6.0, rect.center().y), vec2(ICON_XS, ICON_XS));
             icons::paint(painter, caret, square, palette.muted_foreground, false);
         }
     }

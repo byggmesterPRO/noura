@@ -41,7 +41,7 @@ use crate::theme::{HAIRLINE, SPACE_4, SPACE_8, SPACE_12, SPACE_16, card_frame, m
 use crate::{
     common::{NodeBounds, muted},
     markdown,
-    theme::Palette,
+    theme::{ICON_XS, Palette},
 };
 
 /// Two panes side by side, as the legacy Tasks page's list and detail:
@@ -123,7 +123,7 @@ fn sidebar_label(ui: &mut Ui, text: &str) {
         ui.spacing_mut().item_spacing.x = SPACE_4;
         ui.add_space(crate::theme::spacing(ui.ctx()).inset_row);
         let color = palette.foreground.gamma_multiply(0.7);
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(ICON_XS, ICON_XS), egui::Sense::hover());
         crate::icons::paint(ui.painter(), crate::icons::CARET_DOWN, rect, color, false);
         ui.label(
             RichText::new(text)

@@ -27,7 +27,7 @@ use crate::theme::{SPACE_4, SPACE_6, SPACE_8, control_sm_radius, margin, modal_f
 use crate::{
     common::{BoundedModal, NodeBounds},
     finder, keys,
-    theme::{BODY_SIZE, Palette, SUPPORTING_SIZE},
+    theme::{BODY_SIZE, ICON_SMALL, ICON_XS, Palette, SUPPORTING_SIZE},
 };
 
 const WIDTH: f32 = 576.0 - 16.0;
@@ -193,7 +193,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut PaletteView) {
                     .accessible_name("Search");
                 let glass = Rect::from_center_size(
                     pos2(field.rect.left() + 16.0, field.rect.center().y),
-                    vec2(16.0, 16.0),
+                    vec2(ICON_SMALL, ICON_SMALL),
                 );
                 crate::icons::paint(
                     ui.painter(),
@@ -296,7 +296,10 @@ fn chip_button(
     }
     let text_at = pos2(rect.left() + 8.0, rect.center().y - galley.size().y / 2.0);
     painter.galley(text_at, galley, theme.foreground);
-    let mark = Rect::from_center_size(pos2(rect.right() - 10.0, rect.center().y), vec2(10.0, 10.0));
+    let mark = Rect::from_center_size(
+        pos2(rect.right() - 10.0, rect.center().y),
+        vec2(ICON_XS, ICON_XS),
+    );
     crate::icons::paint(
         painter,
         crate::icons::CLOSE,
