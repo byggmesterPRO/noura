@@ -518,6 +518,8 @@ fn icons_sit_on_the_pixel_grid() {
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     let mut harness = opened(app_data.path(), &parent.path().join("Garden"));
+    harness.set_size(egui::vec2(820.0, 700.0));
+    harness.run();
     harness.set_pixels_per_point(2.0);
     for name in ["Alpha", "Beta", "Gamma"] {
         double_click(&mut harness, name);
@@ -634,7 +636,7 @@ fn painted_inside(harness: &Ui, area: egui::Rect) -> Vec<egui::Rect> {
     found
 }
 
-/// Tabs share the row evenly between 100 and 240 points: one tab is at
+/// Tabs share the row evenly between 100 and 168 points: one tab is at
 /// its widest, and a few shrink together while they still fit, with no
 /// button to list them.
 #[test]
@@ -643,7 +645,7 @@ fn tabs_share_the_row_between_their_narrowest_and_widest() {
     let parent = tempfile::tempdir().unwrap();
     let folder = parent.path().join("Garden");
     create_workspace(app_data.path(), &folder);
-    let names: Vec<String> = (1..=4).map(|n| format!("Note {n}")).collect();
+    let names: Vec<String> = (1..=6).map(|n| format!("Note {n}")).collect();
     for name in &names {
         std::fs::write(folder.join(format!("{name}.md")), b"x").unwrap();
     }
@@ -666,13 +668,13 @@ fn tabs_share_the_row_between_their_narrowest_and_widest() {
     };
 
     open(&mut harness, &names[0]);
-    assert_eq!(width(&harness, &names[0]), 240.0);
+    assert_eq!(width(&harness, &names[0]), 168.0);
     for name in &names[1..] {
         open(&mut harness, name);
     }
     let widths: Vec<f32> = names.iter().map(|name| width(&harness, name)).collect();
     assert!(
-        widths.iter().all(|width| (100.0..240.0).contains(width)),
+        widths.iter().all(|width| (100.0..168.0).contains(width)),
         "{widths:?}"
     );
     assert!(

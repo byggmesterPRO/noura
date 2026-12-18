@@ -184,7 +184,7 @@ fn the_inbox_is_in_the_rail_whatever_plugins_are_on_and_has_no_switch_to_turn_it
 
         assert_eq!(rail(&harness), expected);
         open_inbox(&mut harness);
-        assert_eq!(headings(&harness)[0], "Good morning");
+        assert_eq!(headings(&harness), ["Recent"]);
         let switches = settings_switches(&mut harness);
         assert!(
             !switches.iter().any(|label| label.contains("Inbox")),
@@ -194,7 +194,7 @@ fn the_inbox_is_in_the_rail_whatever_plugins_are_on_and_has_no_switch_to_turn_it
 }
 
 #[test]
-fn the_inbox_greets_you_then_shows_needs_attention_the_plugin_sections_and_recent() {
+fn the_inbox_shows_needs_attention_and_recent_without_greeting_or_plugin_sections() {
     let Opened {
         mut harness,
         system,
@@ -209,22 +209,20 @@ fn the_inbox_greets_you_then_shows_needs_attention_the_plugin_sections_and_recen
 
     open_inbox(&mut harness);
 
-    assert_eq!(
-        headings(&harness),
-        ["Good morning", "Needs attention", "Due today", "Recent"]
-    );
+    assert_eq!(headings(&harness), ["Needs attention", "Recent"]);
     assert!(
         document(&harness)
             .query_by_label("Water the plants")
-            .is_some()
+            .is_none()
     );
+    assert!(document(&harness).query_by_label("Due today").is_none());
 
     system.set_hour(4);
     harness.run();
-    assert_eq!(headings(&harness)[0], "Working late");
+    assert_eq!(headings(&harness), ["Needs attention", "Recent"]);
     system.set_hour(20);
     harness.run();
-    assert_eq!(headings(&harness)[0], "Good evening");
+    assert_eq!(headings(&harness), ["Needs attention", "Recent"]);
 }
 
 #[test]
@@ -238,7 +236,7 @@ fn recent_opens_a_note_on_click_or_enter_as_the_file_tree_does() {
         |_| {},
     );
     open_inbox(&mut harness);
-    assert_eq!(headings(&harness), ["Good morning", "Recent"]);
+    assert_eq!(headings(&harness), ["Recent"]);
 
     document(&harness)
         .get_by_role_and_label(Role::Link, "Apples")
@@ -334,12 +332,12 @@ fn an_empty_workspace_says_it_has_no_notes_yet() {
 
     open_inbox(&mut harness);
 
-    assert_eq!(headings(&harness), ["Good morning", "Recent"]);
+    assert_eq!(headings(&harness), ["Recent"]);
     assert!(document(&harness).query_by_label("No notes yet.").is_some());
 }
 
 #[test]
-fn a_section_that_fails_shows_its_error_in_its_own_place_while_the_rest_draws() {
+fn plugin_inbox_sections_do_not_render_on_the_files_home_page() {
     let Opened {
         mut harness,
         _folders,
@@ -363,19 +361,16 @@ fn a_section_that_fails_shows_its_error_in_its_own_place_while_the_rest_draws() 
 
     open_inbox(&mut harness);
 
-    assert_eq!(
-        headings(&harness),
-        ["Good morning", "Due today", "Next 7 days", "Recent"]
-    );
+    assert_eq!(headings(&harness), ["Recent"]);
     assert!(
         document(&harness)
             .query_by_role_and_label(Role::Alert, "Tasks stopped responding.")
-            .is_some()
+            .is_none()
     );
     assert!(
         document(&harness)
             .query_by_label("Dentist on Thursday")
-            .is_some()
+            .is_none()
     );
     assert_eq!(links(&harness), ["Plan"]);
 }
@@ -484,12 +479,7 @@ fn waiting_for_you_shows_each_question_with_its_choices_above_needs_attention() 
 
     assert_eq!(
         headings(&harness),
-        [
-            "Good morning",
-            "Waiting for you",
-            "Needs attention",
-            "Recent"
-        ]
+        ["Waiting for you", "Needs attention", "Recent"]
     );
     let list = document(&harness).get_by_role_and_label(Role::List, "Waiting for you");
     let item = list.get_by_role_and_label(Role::Group, "Which month?, Noura");

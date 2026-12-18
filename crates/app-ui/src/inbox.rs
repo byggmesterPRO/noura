@@ -1,13 +1,11 @@
-//! The Inbox page: today's greeting, Needs attention, the sections enabled
-//! plugins add, and Recent. `app-core` builds what it shows; this draws it
-//! and follows the links you choose.
+//! The Files home page: Waiting for you, Needs attention, and Recent.
+//! `app-core` builds what it shows; this draws it and follows the links
+//! you choose.
 
-use std::time::Duration;
-
-use app_core::{App, FileLink, Inbox, InboxSection, OpenAs, ViewKind};
+use app_core::{App, FileLink, Inbox, OpenAs};
 use egui::{
-    Align, Id, Label, Layout, Rect, Response, RichText, Sense, Stroke, Ui, UiBuilder,
-    accesskit::Role, pos2, vec2,
+    Align, Label, Layout, Rect, Response, RichText, Sense, Stroke, Ui, UiBuilder, accesskit::Role,
+    pos2, vec2,
 };
 
 use crate::theme::{
@@ -18,11 +16,9 @@ use crate::{
     common::{NodeBounds, mix, section_card},
     icons,
     plugin_view::{self, Pass},
-    theme::{BODY_SIZE, LARGE_TITLE_SIZE, Palette, SUPPORTING_SIZE, Weight, text as themed_text},
+    theme::{BODY_SIZE, Palette, SUPPORTING_SIZE},
 };
 
-/// The size of the greeting at the top.
-const GREETING_SIZE: f32 = LARGE_TITLE_SIZE;
 /// The widest the Inbox's column grows, padding included.
 const COLUMN_WIDTH: f32 = 672.0 - 48.0;
 /// The space between the Inbox's parts.
@@ -34,12 +30,9 @@ enum Follow {
     Note(String, OpenAs),
 }
 
-/// The Inbox, with the plugins' sections as `pass` shows them.
+/// The Files home page, built from `pass`.
 pub(crate) fn show(ui: &mut Ui, app: &mut App, pass: Pass) {
-    let window = pass.window;
     let inbox = app.inbox(pass.frame);
-    // The greeting changes with the hour.
-    ui.ctx().request_repaint_after(Duration::from_secs(60));
     let available = ui.available_rect_before_wrap();
     let width = available.width().min(COLUMN_WIDTH);
     let column = Rect::from_min_size(
@@ -49,9 +42,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, pass: Pass) {
     let builder = UiBuilder::new()
         .max_rect(column)
         .layout(Layout::top_down(Align::Min));
-    let follow = ui
-        .bounded_scope(builder, |ui| page(ui, app, window, &inbox))
-        .inner;
+    let follow = ui.bounded_scope(builder, |ui| page(ui, app, &inbox)).inner;
     match follow {
         Some(Follow::Link(link, how)) => app.follow_link(&link, how),
         Some(Follow::Note(path, how)) => app.open_file(&path, how),
@@ -59,43 +50,24 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, pass: Pass) {
     }
 }
 
-fn page(ui: &mut Ui, app: &mut App, window: Id, inbox: &Inbox) -> Option<Follow> {
+fn page(ui: &mut Ui, app: &mut App, inbox: &Inbox) -> Option<Follow> {
     let mut follow = None;
-    heading(ui, inbox.greeting, 0, GREETING_SIZE);
-    ui.add_space(SPACE_4);
+    let mut has_previous = false;
     if !inbox.waiting.is_empty() {
-        ui.add_space(GAP);
+        ui.add_space(SPACE_16);
         crate::waiting::list(ui, app);
+        has_previous = true;
     }
     if !inbox.needs_attention.is_empty() {
-        ui.add_space(GAP);
+        ui.add_space(if has_previous { GAP } else { SPACE_16 });
         follow = follow.or(needs_attention(ui, inbox));
+        has_previous = true;
     }
-    for section in &inbox.sections {
-        ui.add_space(GAP);
-        plugin_section(ui, app, window, section);
-    }
-    ui.add_space(GAP);
+    ui.add_space(if has_previous { GAP } else { SPACE_16 });
     follow.or(recent(ui, inbox))
 }
 
-/// Draw `text` as a heading at `level`, counted from 0 for the page's own.
-fn heading(ui: &mut Ui, text: &str, level: usize, size: f32) {
-    let weight = if level == 0 {
-        Weight::Semibold
-    } else {
-        Weight::Medium
-    };
-    let response = ui.label(themed_text(ui.ctx(), text, size, weight));
-    ui.ctx().accesskit_node_builder(response.id, |node| {
-        node.set_role(Role::Heading);
-        node.set_level(level);
-        node.clear_value();
-        node.set_label(text);
-    });
-}
-
-/// A section heading in the Inbox, shared with plugin sections.
+/// A section heading on the Files home page.
 fn section_heading(ui: &mut Ui, text: &str, icon: icons::Icon) {
     plugin_view::section_header_with_icon(ui, text, None, None, Some(icon));
 }
@@ -163,35 +135,6 @@ fn needs_attention(ui: &mut Ui, inbox: &Inbox) -> Option<Follow> {
         });
     });
     follow
-}
-
-/// A plugin's section: the view it drew, or why it couldn't load or draw,
-/// in its own place. What you do there goes back to the plugin.
-fn plugin_section(ui: &mut Ui, app: &mut App, window: Id, section: &InboxSection) {
-    // A section that draws its own heading, with its icon and buttons,
-    // gets no other.
-    let own_heading = section.content.as_ref().as_ref().is_ok_and(|view| {
-        view.root()
-            .children
-            .iter()
-            .any(|child| matches!(child.kind, ViewKind::Heading { .. }))
-    });
-    if !own_heading {
-        let icon = icons::of_kind(app_core::PageKind::of_plugin(&section.plugin_id))
-            .unwrap_or(icons::PUZZLE_PIECE);
-        section_heading(ui, &section.title, icon);
-        ui.add_space(SPACE_8);
-    }
-    let empty = section
-        .content
-        .as_ref()
-        .as_ref()
-        .is_ok_and(|view| view.root().children.is_empty());
-    if empty {
-        return;
-    }
-    let place = (section.plugin_id.as_str(), section.section_id.as_str());
-    plugin_view::show_section(ui, app, window, place, &section.content);
 }
 
 /// A link inside Needs attention with hover, pointer-down and focus feedback.

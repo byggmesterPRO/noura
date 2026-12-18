@@ -42,7 +42,7 @@ const TAB_TOP: f32 = 6.0;
 /// A tab's narrowest and widest. Tabs share the row evenly between them.
 /// At its narrowest a tab still shows the start of its name.
 pub(crate) const TAB_MIN_WIDTH: f32 = 100.0;
-pub(crate) const TAB_MAX_WIDTH: f32 = 240.0;
+pub(crate) const TAB_MAX_WIDTH: f32 = 168.0;
 /// The space before a tab's name and after its close button.
 const TAB_PADDING: f32 = SPACE_12;
 const CLOSE_SIZE: f32 = 20.0;

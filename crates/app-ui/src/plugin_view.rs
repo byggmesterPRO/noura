@@ -147,8 +147,6 @@ enum Place<'a> {
     Sidebar(&'a str),
     /// The properties panel of the object open in this tab.
     Panel(TabId),
-    /// The Inbox section of a plugin: (plugin ID, section ID).
-    Section(&'a str, &'a str),
     /// A plugin's page in Settings, by its section ID.
     Settings(&'a str),
 }
@@ -224,7 +222,6 @@ impl Kit<'_> {
             // App-core refuses these views when they hold a virtual list.
             Place::Sidebar(_) => "in the sidebar",
             Place::Panel(_) => "in a properties panel",
-            Place::Section(..) => "in an Inbox section",
             Place::Settings(_) => "on a page in Settings",
         };
         Err(format!("The virtual list {list} can't show {elsewhere}."))
@@ -238,10 +235,6 @@ impl Place<'_> {
             Self::Page(page) => PluginPlace::Page(page.to_owned()),
             Self::Sidebar(page) => PluginPlace::Sidebar(page.to_owned()),
             Self::Panel(tab) => PluginPlace::Panel(tab),
-            Self::Section(plugin, section) => PluginPlace::Inbox {
-                plugin: plugin.to_owned(),
-                section: section.to_owned(),
-            },
             Self::Settings(section) => PluginPlace::Settings(section.to_owned()),
         }
     }
@@ -303,18 +296,6 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, pass: Pass, page_id: &str) {
 /// is `window`. Events go back to the plugin by node ID.
 pub(crate) fn show_panel(ui: &mut Ui, app: &mut App, window: Id, tab: TabId, view: &PluginView) {
     show_view(ui, app, window, Place::Panel(tab), view);
-}
-
-/// A plugin's section in the Inbox, in the window whose ID salt is
-/// `window`. Events go back to the plugin by node ID.
-pub(crate) fn show_section(
-    ui: &mut Ui,
-    app: &mut App,
-    window: Id,
-    (plugin, section): (&str, &str),
-    view: &PluginView,
-) {
-    show_view(ui, app, window, Place::Section(plugin, section), view);
 }
 
 /// A plugin's page in Settings, by its section ID. Events go back to the
