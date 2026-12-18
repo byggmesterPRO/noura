@@ -199,9 +199,11 @@ pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui, end_reach: f32) {
         .resizable(true)
         .default_size(width.min(max_width))
         .size_range(SIDE_PANEL_MIN_WIDTH..=max_width)
+        .show_separator_line(false)
         .frame(Frame::new().fill(palette.background))
         .show(ui, |ui| {
             ui.set_panel_bounds();
+            let rect = ui.max_rect();
             let builder = UiBuilder::new()
                 .accessibility_role(Role::Complementary)
                 .accessibility_label("Side panel");
@@ -210,6 +212,11 @@ pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui, end_reach: f32) {
                 header_bar(state, ui, end_reach);
                 body(state, ui);
             });
+            ui.painter().vline(
+                rect.left() + HAIRLINE / 2.0,
+                rect.y_range(),
+                Stroke::new(HAIRLINE, palette.border),
+            );
         });
     let shown = panel.response.rect.width().round();
     if shown != width && !ui.input(|input| input.pointer.any_down()) {

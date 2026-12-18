@@ -304,9 +304,14 @@ fn sidebar(state: &mut NouraUi, ui: &mut Ui) {
         .resizable(true)
         .default_size(width)
         .size_range(SIDEBAR_MIN_WIDTH..=SIDEBAR_MAX_WIDTH)
+        // Draw the divider inside the sidebar's filled frame rather than in
+        // egui's outer margin, where a translucent border would sit over the
+        // viewport clear color.
+        .show_separator_line(false)
         .frame(Frame::new().fill(palette.sidebar))
         .show(ui, |ui| {
             ui.set_panel_bounds();
+            let rect = ui.max_rect();
             Frame::new()
                 .inner_margin(margin(crate::theme::spacing(ui.ctx()).inset_row))
                 .show(ui, |ui| {
@@ -317,6 +322,11 @@ fn sidebar(state: &mut NouraUi, ui: &mut Ui) {
                         tree::show(ui, &mut state.app, &mut state.tree);
                     }
                 });
+            ui.painter().vline(
+                rect.right() - HAIRLINE / 2.0,
+                rect.y_range(),
+                Stroke::new(HAIRLINE, palette.sidebar_border),
+            );
         });
     // Save the width once a resize ends.
     let shown = panel.response.rect.width().round();
