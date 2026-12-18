@@ -799,7 +799,7 @@ fn the_selected_task_shows_beside_the_list_and_each_field_writes_its_file() {
     wait_until(&mut harness, |harness| {
         task_list(harness).contains(&"Read the manual".to_owned())
     });
-    harness.get_by_label("No task selected");
+    assert!(title_value(&harness).is_none());
 
     harness
         .get_by_role_and_label(Role::ListBox, "No date")

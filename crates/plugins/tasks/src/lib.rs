@@ -391,17 +391,8 @@ fn page() -> Vec<Node> {
     if selected.is_none() {
         state.renaming_subtask = None;
     }
-    match &selected {
-        Some(id) => details::render(&mut view, detail_pane, id, &projects, &mut state),
-        None => {
-            view.empty_state(
-                detail_pane,
-                "no-selection",
-                "No task selected",
-                None,
-                Some(Icon::Tasks),
-            );
-        }
+    if let Some(id) = &selected {
+        details::render(&mut view, detail_pane, id, &projects, &mut state);
     }
     state.focus_title = None;
     if shown.is_empty() {
