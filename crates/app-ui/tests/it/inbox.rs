@@ -467,6 +467,73 @@ fn gallery_groups_recent_notes_by_time_bucket() {
 }
 
 #[test]
+fn gallery_shows_pdfs_documents_and_presentations_alongside_markdown_notes() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let folder = parent.path().join("Garden");
+    create_workspace(app_data.path(), &folder);
+
+    let touch = |relative: &str, bytes: &[u8], rfc3339: &str| {
+        let path = folder.join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, bytes).unwrap();
+        let ts: jiff::Timestamp = rfc3339.parse().unwrap();
+        let moment = std::time::SystemTime::UNIX_EPOCH
+            + std::time::Duration::from_secs(u64::try_from(ts.as_second()).unwrap());
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(moment)
+            .unwrap();
+    };
+    touch(
+        "Docs/Proposal.docx",
+        b"PK\x03\x04docx",
+        "2026-12-18T17:40:00Z",
+    );
+    touch(
+        "Slides/Deck.pptx",
+        b"PK\x03\x04pptx",
+        "2026-12-18T17:30:00Z",
+    );
+    touch("Docs/Report.pdf", b"%PDF-1.7\n", "2026-12-18T17:20:00Z");
+    touch(
+        "Notes/Plan.md",
+        b"# Plan\n\nShip the gallery.\n",
+        "2026-12-18T17:10:00Z",
+    );
+
+    let system = FakeSystem::new(Platform::current());
+    system.set_now("2026-12-18T18:00:00Z");
+    let mut harness = harness_on(app_data.path(), FakePicker::default(), system, |_| {});
+    settle(&mut harness);
+    open_inbox(&mut harness);
+
+    assert_eq!(headings(&harness), ["Files", "Today"]);
+    assert_eq!(
+        links(&harness),
+        ["Proposal.docx", "Deck.pptx", "Report.pdf", "Plan"]
+    );
+    assert_eq!(
+        document(&harness)
+            .get_by_role_and_label(Role::Link, "Report.pdf")
+            .accesskit_node()
+            .description()
+            .as_deref(),
+        Some("Docs/Report.pdf")
+    );
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+
+    // Clicking a PDF card opens it in a preview tab.
+    document(&harness)
+        .get_by_role_and_label(Role::Link, "Report.pdf")
+        .click();
+    harness.run();
+    assert_eq!(tabs(&harness), ["Report.pdf (preview)"]);
+}
+
+#[test]
 fn plugin_inbox_sections_do_not_render_on_the_files_home_page() {
     let Opened {
         mut harness,

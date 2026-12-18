@@ -1,11 +1,12 @@
 //! The Files home page: uniform page header, Waiting for you, Needs
-//! attention, and a time-grouped gallery of recent notes.
+//! attention, and a time-grouped gallery of recent workspace files.
 //! `app-core` builds what it shows; this draws it and follows the actions
 //! you choose.
 
-use app_core::{App, FileLink, Inbox, OpenAs, RecentGroup, RecentNote};
+use app_core::{App, FileKind, FileLink, Inbox, OpenAs, PluginColor, RecentGroup, RecentNote};
 use egui::{
-    Align, Label, Layout, Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui, UiBuilder,
+    Align, Color32, Label, Layout, Painter, Rect, Response, RichText, Sense, Stroke, StrokeKind,
+    Ui, UiBuilder,
     accesskit::Role,
     pos2,
     text::{LayoutJob, TextFormat, TextWrapping},
@@ -19,7 +20,7 @@ use crate::{
     theme::{
         BODY_SIZE, HAIRLINE, ICON_XS, LARGE_TITLE_SIZE, Palette, SIDEBAR_SIZE, SPACE_0, SPACE_4,
         SPACE_8, SPACE_12, SPACE_16, SPACE_24, SUPPORTING_SIZE, Weight, card_frame, card_radius,
-        control_sm_radius, font, margin_xy, surface_shadow, text as themed_text,
+        control_sm_radius, font, margin_xy, plugin_color, surface_shadow, text as themed_text,
     },
 };
 
@@ -27,6 +28,10 @@ use crate::{
 const CARD_MIN_WIDTH: f32 = 196.0;
 /// Fixed height of one gallery card's thumbnail box.
 const CARD_THUMB_HEIGHT: f32 = 146.0;
+/// Side length of the centered icon tile inside a non-Markdown file card.
+const FILE_BADGE_SIDE: f32 = 48.0;
+/// Side length of the icon painted inside a non-Markdown file tile.
+const FILE_BADGE_ICON: f32 = 24.0;
 /// Font size for body preview lines inside a card's thumbnail box.
 const PREVIEW_TEXT_SIZE: f32 = 11.0;
 /// Height of the uniform page header row (matching Tasks and Calendar).
@@ -332,11 +337,6 @@ fn note_card(ui: &mut Ui, note: &RecentNote, width: f32, height: f32) -> Option<
         let corner = card_radius();
 
         let thumb_rect = Rect::from_min_size(rect.min, vec2(width, CARD_THUMB_HEIGHT));
-        let paint_thumb = if pressed {
-            thumb_rect.shrink(0.5)
-        } else {
-            thumb_rect
-        };
         let fill = if pressed {
             if dark {
                 mix(palette.control_hover, palette.foreground, 0.05)
@@ -358,68 +358,26 @@ fn note_card(ui: &mut Ui, note: &RecentNote, width: f32, height: f32) -> Option<
             palette.border
         };
 
-        painter.add(surface_shadow(dark).as_shape(paint_thumb, corner));
+        painter.add(surface_shadow(dark).as_shape(thumb_rect, corner));
         painter.rect(
-            paint_thumb,
+            thumb_rect,
             corner,
             fill,
             Stroke::new(HAIRLINE, border_color),
             StrokeKind::Inside,
         );
         if response.has_focus() {
-            crate::common::focus_ring(painter, paint_thumb, corner, &palette);
+            crate::common::focus_ring(painter, thumb_rect, corner, &palette);
         }
 
-        // Mini-page contents inside the thumbnail box, clipped cleanly.
-        let inner = paint_thumb.shrink(SPACE_12);
+        // Thumbnail contents inside the card box, clipped cleanly.
+        let inner = thumb_rect.shrink(SPACE_12);
         if inner.width() > 0.0 && inner.height() > 0.0 {
             let clipped = painter.with_clip_rect(inner);
-            let thumb_title_font = font(ui.ctx(), SUPPORTING_SIZE, Weight::Semibold);
-            let mut title_job = LayoutJob::single_section(
-                note.title.clone(),
-                TextFormat {
-                    font_id: thumb_title_font,
-                    color: palette.foreground,
-                    ..Default::default()
-                },
-            );
-            title_job.wrap = TextWrapping {
-                max_width: inner.width(),
-                max_rows: 1,
-                break_anywhere: true,
-                ..Default::default()
-            };
-            let title_galley = painter.layout_job(title_job);
-            let preview_top = inner.top() + title_galley.size().y + SPACE_4;
-            clipped.galley(inner.min, title_galley, palette.foreground);
-
-            if !note.preview.is_empty() && preview_top < inner.bottom() {
-                let preview_font = font(ui.ctx(), PREVIEW_TEXT_SIZE, Weight::Regular);
-                let line_h = ui
-                    .fonts_mut(|fonts| fonts.row_height(&preview_font))
-                    .max(1.0);
-                let max_rows = ((inner.bottom() - preview_top) / line_h).floor() as usize;
-                if max_rows > 0 {
-                    let mut preview_job = LayoutJob::single_section(
-                        note.preview.clone(),
-                        TextFormat {
-                            font_id: preview_font,
-                            color: palette.muted_foreground,
-                            ..Default::default()
-                        },
-                    );
-                    preview_job.wrap = TextWrapping {
-                        max_width: inner.width(),
-                        max_rows,
-                        ..Default::default()
-                    };
-                    let preview_galley = painter.layout_job(preview_job);
-                    clipped.galley(
-                        pos2(inner.left(), preview_top),
-                        preview_galley,
-                        palette.muted_foreground,
-                    );
-                }
+            if note.file_kind == FileKind::Markdown {
+                paint_markdown_thumbnail(ui, &clipped, inner, note, &palette);
+            } else {
+                paint_file_thumbnail(ui, &clipped, inner, note, fill, &palette, dark);
             }
         }
 
@@ -529,4 +487,166 @@ fn note_card(ui: &mut Ui, note: &RecentNote, width: f32, height: f32) -> Option<
 
     let response = response.on_hover_text(&note.relative_path);
     opened_as(ui, &response).map(|how| Action::Note(note.relative_path.clone(), how))
+}
+
+fn paint_markdown_thumbnail(
+    ui: &Ui,
+    clipped: &Painter,
+    inner: Rect,
+    note: &RecentNote,
+    palette: &Palette,
+) {
+    let thumb_title_font = font(ui.ctx(), SUPPORTING_SIZE, Weight::Semibold);
+    let mut title_job = LayoutJob::single_section(
+        note.title.clone(),
+        TextFormat {
+            font_id: thumb_title_font,
+            color: palette.foreground,
+            ..Default::default()
+        },
+    );
+    title_job.wrap = TextWrapping {
+        max_width: inner.width(),
+        max_rows: 1,
+        break_anywhere: true,
+        ..Default::default()
+    };
+    let title_galley = clipped.layout_job(title_job);
+    let preview_top = inner.top() + title_galley.size().y + SPACE_4;
+    clipped.galley(inner.min, title_galley, palette.foreground);
+
+    if !note.preview.is_empty() && preview_top < inner.bottom() {
+        let preview_font = font(ui.ctx(), PREVIEW_TEXT_SIZE, Weight::Regular);
+        let line_h = ui
+            .fonts_mut(|fonts| fonts.row_height(&preview_font))
+            .max(1.0);
+        let max_rows = ((inner.bottom() - preview_top) / line_h).floor() as usize;
+        if max_rows > 0 {
+            let mut preview_job = LayoutJob::single_section(
+                note.preview.clone(),
+                TextFormat {
+                    font_id: preview_font,
+                    color: palette.muted_foreground,
+                    ..Default::default()
+                },
+            );
+            preview_job.wrap = TextWrapping {
+                max_width: inner.width(),
+                max_rows,
+                ..Default::default()
+            };
+            let preview_galley = clipped.layout_job(preview_job);
+            clipped.galley(
+                pos2(inner.left(), preview_top),
+                preview_galley,
+                palette.muted_foreground,
+            );
+        }
+    }
+}
+
+fn file_badge_style(kind: FileKind) -> (icons::Icon, Option<PluginColor>) {
+    match kind {
+        FileKind::Pdf => (icons::NOTE, Some(PluginColor::Red)),
+        FileKind::Document => (icons::NOTE, Some(PluginColor::Blue)),
+        FileKind::Presentation => (icons::FILES, Some(PluginColor::Orange)),
+        FileKind::Spreadsheet => (icons::PROJECTS, Some(PluginColor::Green)),
+        FileKind::Image => (icons::IMAGE, Some(PluginColor::Purple)),
+        FileKind::Other | FileKind::Markdown => (icons::FILE, None),
+    }
+}
+
+fn paint_file_thumbnail(
+    ui: &Ui,
+    clipped: &Painter,
+    inner: Rect,
+    note: &RecentNote,
+    surface_fill: Color32,
+    palette: &Palette,
+    dark: bool,
+) {
+    let (icon, accent) = file_badge_style(note.file_kind);
+    let (tile_fill, tile_border, icon_color) = match accent {
+        Some(color) => {
+            let tint = plugin_color(ui.ctx(), color);
+            (
+                mix(surface_fill, tint, if dark { 0.16 } else { 0.11 }),
+                mix(surface_fill, tint, if dark { 0.28 } else { 0.22 }),
+                tint,
+            )
+        }
+        None => (
+            mix(
+                surface_fill,
+                palette.muted_foreground,
+                if dark { 0.14 } else { 0.09 },
+            ),
+            mix(surface_fill, palette.border, 0.8),
+            palette.muted_foreground,
+        ),
+    };
+
+    let ext_galley = note.extension.as_ref().map(|ext| {
+        let mut job = LayoutJob::single_section(
+            ext.clone(),
+            TextFormat {
+                font_id: font(ui.ctx(), SUPPORTING_SIZE, Weight::Medium),
+                color: palette.muted_foreground,
+                ..Default::default()
+            },
+        );
+        job.wrap = TextWrapping {
+            max_width: (inner.width() - SPACE_16).max(1.0),
+            max_rows: 1,
+            break_anywhere: true,
+            ..Default::default()
+        };
+        clipped.layout_job(job)
+    });
+
+    let pill_h = ext_galley
+        .as_ref()
+        .map_or(0.0, |galley| galley.size().y + SPACE_4);
+    let total_h = if ext_galley.is_some() {
+        FILE_BADGE_SIDE + SPACE_8 + pill_h
+    } else {
+        FILE_BADGE_SIDE
+    };
+    let top = inner.center().y - total_h * 0.5;
+    let center_x = inner.center().x;
+
+    let tile_rect = Rect::from_min_size(
+        pos2(center_x - FILE_BADGE_SIDE * 0.5, top),
+        vec2(FILE_BADGE_SIDE, FILE_BADGE_SIDE),
+    );
+    clipped.rect(
+        tile_rect,
+        card_radius(),
+        tile_fill,
+        Stroke::new(HAIRLINE, tile_border),
+        StrokeKind::Inside,
+    );
+    let icon_rect =
+        Rect::from_center_size(tile_rect.center(), vec2(FILE_BADGE_ICON, FILE_BADGE_ICON));
+    icons::paint(clipped, icon, icon_rect, icon_color, false);
+
+    if let Some(galley) = ext_galley {
+        let text_size = galley.size();
+        let pill_w = (text_size.x + SPACE_16).min(inner.width());
+        let pill_rect = Rect::from_min_size(
+            pos2(center_x - pill_w * 0.5, tile_rect.bottom() + SPACE_8),
+            vec2(pill_w, pill_h),
+        );
+        let pill_fill = mix(
+            surface_fill,
+            palette.muted_foreground,
+            if dark { 0.12 } else { 0.07 },
+        );
+        clipped.rect_filled(pill_rect, control_sm_radius(), pill_fill);
+        let text_pos = pos2(
+            pill_rect.center().x - text_size.x * 0.5,
+            pill_rect.center().y - text_size.y * 0.5,
+        );
+        clipped.galley(text_pos, galley, palette.muted_foreground);
+    }
 }

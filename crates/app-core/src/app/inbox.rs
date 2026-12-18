@@ -4,7 +4,7 @@
 use super::{App, Change};
 use crate::{
     FileLink, Inbox, LinkAction, OpenAs, PluginFrame,
-    inbox::{Attention, RECENT_NOTES, RecentEntry, RecentGroup, RecentNote, greeting, ordered},
+    inbox::{Attention, RecentEntry, RecentGroup, RecentNote, greeting, ordered},
 };
 
 impl App {
@@ -14,7 +14,6 @@ impl App {
         let platform = self.platform();
         let now = self.system.now();
         let zone = self.system.time_zone();
-        let top = &self.recent[..self.recent.len().min(RECENT_NOTES)];
         Inbox {
             greeting: greeting(self.system.local_hour()),
             waiting: self.waiting(),
@@ -24,8 +23,8 @@ impl App {
                 .map(|problem| Attention::of(problem, platform))
                 .collect(),
             sections: ordered(&self.rail.ordered(), self.plugin_sections(frame)),
-            recent: RecentNote::list(top, now, &zone),
-            recent_groups: RecentGroup::list(&self.recent, now, &zone),
+            recent: RecentNote::list(&self.recent, now, &zone),
+            recent_groups: RecentGroup::list(&self.gallery, now, &zone),
         }
     }
 
@@ -77,10 +76,11 @@ impl App {
         self.session.plugins().files_changed(self.listing_seen);
     }
 
-    /// Show the notes changed last in a new listing of the files.
-    pub(super) fn set_recent(&mut self, recent: Vec<RecentEntry>) {
-        if self.recent != recent {
+    /// Show the notes and files changed last in a new listing of the files.
+    pub(super) fn set_recent(&mut self, recent: Vec<RecentEntry>, gallery: Vec<RecentEntry>) {
+        if self.recent != recent || self.gallery != gallery {
             self.recent = recent;
+            self.gallery = gallery;
             self.listeners.emit(Change::Inbox);
         }
     }

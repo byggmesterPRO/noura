@@ -154,7 +154,6 @@ impl WorkspaceEngine {
             .filter(|entry| {
                 !entry.is_folder
                     && !entry.not_downloaded
-                    && is_markdown_path(&entry.relative_path)
                     && !metadata.contains_key(&entry.relative_path)
             })
             .map(|entry| entry.relative_path.clone())
@@ -231,7 +230,6 @@ impl WorkspaceEngine {
         let unindexed = scan.entries.iter().any(|entry| {
             !entry.is_folder
                 && !entry.not_downloaded
-                && is_markdown_path(&entry.relative_path)
                 && !metadata.contains_key(&entry.relative_path)
         });
         if unindexed || !scan.removed(metadata.keys()).is_empty() {
@@ -754,7 +752,7 @@ fn workspace_entry(
         },
         object_id: indexed.and_then(|value| value.object_id.clone()),
         object_type: indexed.and_then(|value| value.object_type.clone()),
-        revision: indexed.map(|value| value.revision.clone()),
+        revision: indexed.and_then(|value| value.revision.clone()),
         relative_path: entry.relative_path,
         name: entry.name,
         kind: WorkspaceEntryKind::File,

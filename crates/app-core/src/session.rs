@@ -146,6 +146,8 @@ struct State {
     problems: Vec<Problem>,
     /// The notes changed last in that listing, newest first.
     recent: Vec<crate::inbox::RecentEntry>,
+    /// The workspace files changed last in that listing, newest first.
+    gallery: Vec<crate::inbox::RecentEntry>,
     /// The engine's change counts when that listing was made. An older
     /// listing never replaces it.
     counts: ChangeCounts,
@@ -216,6 +218,7 @@ pub(crate) struct Listing {
     pub(crate) tree: FileTree,
     pub(crate) problems: Vec<Problem>,
     pub(crate) recent: Vec<crate::inbox::RecentEntry>,
+    pub(crate) gallery: Vec<crate::inbox::RecentEntry>,
     /// The engine's change counts when the listing was made.
     pub(crate) counts: ChangeCounts,
     /// What moved since the window's listing, in order.
@@ -228,6 +231,7 @@ pub(crate) struct Current {
     pub(crate) tree: Option<FileTree>,
     pub(crate) problems: Vec<Problem>,
     pub(crate) recent: Vec<crate::inbox::RecentEntry>,
+    pub(crate) gallery: Vec<crate::inbox::RecentEntry>,
     pub(crate) rail: u64,
     pub(crate) recents: u64,
 }
@@ -363,6 +367,7 @@ impl Session {
                 tree: None,
                 problems: Vec::new(),
                 recent: Vec::new(),
+                gallery: Vec::new(),
                 counts: ChangeCounts::default(),
                 watch: None,
                 listing: 0,
@@ -633,6 +638,7 @@ impl Session {
         self.link_files.list(index);
         state.problems.clone_from(&snapshot.problems);
         state.recent.clone_from(&snapshot.recent);
+        state.gallery.clone_from(&snapshot.gallery);
         state.counts = counts;
         state.moves.clear();
         state.pending_moves.clear();
@@ -677,6 +683,7 @@ impl Session {
             tree: state.tree.clone(),
             problems: state.problems.clone(),
             recent: state.recent.clone(),
+            gallery: state.gallery.clone(),
             rail: state.rail,
             recents: state.recents,
         }
@@ -729,6 +736,7 @@ impl Session {
             self.link_files.list(index);
             state.problems = problems.to_vec();
             state.recent.clone_from(&snapshot.recent);
+            state.gallery.clone_from(&snapshot.gallery);
             state.counts = counts;
             state.show_moves();
         }
@@ -815,6 +823,7 @@ impl Session {
             state.tree = Some(update.tree);
             state.problems = problems;
             state.recent = update.snapshot.recent;
+            state.gallery = update.snapshot.gallery;
             state.counts = update.counts;
             state.show_moves();
         }
@@ -854,6 +863,7 @@ impl Session {
             tree: state.tree.clone()?,
             problems: state.problems.clone(),
             recent: state.recent.clone(),
+            gallery: state.gallery.clone(),
             counts: state.counts,
             moves: state
                 .moves

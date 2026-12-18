@@ -380,6 +380,8 @@ pub struct App {
     problems: Vec<Problem>,
     /// The notes changed last, newest first.
     recent: Vec<crate::inbox::RecentEntry>,
+    /// The workspace files changed last, newest first, for the Files gallery.
+    gallery: Vec<crate::inbox::RecentEntry>,
     /// The Inbox sections tests add, beside the running plugins'.
     #[cfg(feature = "test-hooks")]
     test_inbox_sections: Vec<crate::plugins::PluginSection>,
@@ -503,6 +505,7 @@ impl App {
             departure_seen: 0,
             problems: Vec::new(),
             recent: Vec::new(),
+            gallery: Vec::new(),
             #[cfg(feature = "test-hooks")]
             test_inbox_sections: Vec::new(),
             name_drafts: Vec::new(),
@@ -555,6 +558,7 @@ impl App {
         window.tree = current.tree;
         window.problems = current.problems;
         window.recent = current.recent;
+        window.gallery = current.gallery;
         window.rail = self.rail.clone();
         window.layout = self.layout.clone();
         window.preferences = self.preferences;
@@ -1048,7 +1052,7 @@ impl App {
                 self.workspace = None;
                 self.tree = None;
                 self.set_problems(Vec::new());
-                self.set_recent(Vec::new());
+                self.set_recent(Vec::new(), Vec::new());
                 self.close_palette();
                 self.rail.set_saved_order(Vec::new());
                 self.restore_view(StoredWindow::default());
@@ -1160,6 +1164,7 @@ impl App {
         self.tree = Some(opened.tree);
         self.problems = opened.snapshot.problems;
         self.recent = opened.snapshot.recent;
+        self.gallery = opened.snapshot.gallery;
         self.rail.set_saved_order(adopted.view.rail_order);
         self.forget_plugin_pages();
         self.listeners.emit(Change::Rail);

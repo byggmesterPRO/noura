@@ -143,8 +143,8 @@ pub use files::{
     TreeKey, TreeRow,
 };
 pub use inbox::{
-    Attention, FileLink, GALLERY_NOTES, Inbox, InboxSection, LinkAction, RECENT_NOTES, RecentGroup,
-    RecentNote, TimeBucket, extract_preview,
+    Attention, FileKind, FileLink, GALLERY_NOTES, Inbox, InboxSection, LinkAction, RECENT_NOTES,
+    RecentGroup, RecentNote, TimeBucket, extract_preview,
 };
 pub use items::{Item, NoteChanges};
 pub use keys::{Key, KeyPress, Shortcut};

@@ -23,7 +23,7 @@ use crate::{
     AppError, FileTree, Problem,
     app::Origin,
     error::Access,
-    inbox::{GALLERY_NOTES, RecentEntry},
+    inbox::{GALLERY_NOTES, RECENT_NOTES, RecentEntry},
     problems,
 };
 
@@ -56,8 +56,10 @@ impl Default for Rescans {
 pub(crate) struct Snapshot {
     pub(crate) entries: Arc<[WorkspaceEntry]>,
     pub(crate) problems: Vec<Problem>,
-    /// The notes changed last, newest first.
+    /// The notes changed last, newest first, for Search and `Inbox::recent`.
     pub(crate) recent: Vec<RecentEntry>,
+    /// The workspace files changed last, newest first, for the Files gallery.
+    pub(crate) gallery: Vec<RecentEntry>,
 }
 
 impl Snapshot {
@@ -139,15 +141,22 @@ impl Snapshot {
         };
         let problems = problems::collect(engine, root)?;
         let recent = engine
-            .recent_note_summaries(GALLERY_NOTES)
+            .recent_note_summaries(RECENT_NOTES)
             .map_err(failed)?
             .into_iter()
-            .map(RecentEntry::from_summary)
+            .map(RecentEntry::from_note_summary)
+            .collect();
+        let gallery = engine
+            .recent_file_summaries(GALLERY_NOTES)
+            .map_err(failed)?
+            .into_iter()
+            .map(RecentEntry::from_file_summary)
             .collect();
         Ok(Self {
             entries,
             problems,
             recent,
+            gallery,
         })
     }
 }

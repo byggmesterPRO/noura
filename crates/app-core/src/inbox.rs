@@ -34,16 +34,68 @@ const MONTHS: [&str; 12] = [
     "December",
 ];
 
-/// Cached metadata for one recent note in a workspace snapshot.
+/// Kind of workspace file shown in the Files gallery.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FileKind {
+    Markdown,
+    Pdf,
+    Document,
+    Presentation,
+    Spreadsheet,
+    Image,
+    Other,
+}
+
+impl FileKind {
+    /// Classify a workspace file from its index kind and workspace-relative
+    /// path.
+    pub fn of(index_kind: &str, relative_path: &str) -> Self {
+        if index_kind == "markdown" || crate::files::is_markdown(relative_path) {
+            return Self::Markdown;
+        }
+        Self::from_path(relative_path)
+    }
+
+    /// Classify a workspace file from its file extension alone.
+    pub fn from_path(relative_path: &str) -> Self {
+        if crate::files::is_markdown(relative_path) {
+            return Self::Markdown;
+        }
+        let name = relative_path.rsplit('/').next().unwrap_or(relative_path);
+        match extension_without_dot(name)
+            .map(str::to_ascii_lowercase)
+            .as_deref()
+        {
+            Some("pdf") => Self::Pdf,
+            Some("docx" | "doc" | "odt" | "rtf") => Self::Document,
+            Some("pptx" | "ppt" | "odp" | "key") => Self::Presentation,
+            Some("xlsx" | "xls" | "ods" | "csv") => Self::Spreadsheet,
+            Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "ico") => Self::Image,
+            _ => Self::Other,
+        }
+    }
+}
+
+fn extension_without_dot(file_name: &str) -> Option<&str> {
+    let (stem, ext) = file_name.rsplit_once('.')?;
+    (!stem.is_empty() && !ext.is_empty()).then_some(ext)
+}
+
+fn lowercase_extension(file_name: &str) -> Option<String> {
+    extension_without_dot(file_name).map(|ext| format!(".{}", ext.to_ascii_lowercase()))
+}
+
+/// Cached metadata for one recent file in a workspace snapshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RecentEntry {
     pub(crate) relative_path: String,
     pub(crate) mtime_ns: i64,
     pub(crate) preview: String,
+    pub(crate) file_kind: FileKind,
 }
 
 impl RecentEntry {
-    pub(crate) fn from_summary(summary: local_core::RecentNoteSummary) -> Self {
+    pub(crate) fn from_note_summary(summary: local_core::RecentNoteSummary) -> Self {
         let name = summary
             .relative_path
             .rsplit('/')
@@ -55,6 +107,28 @@ impl RecentEntry {
             relative_path: summary.relative_path,
             mtime_ns: summary.mtime_ns,
             preview,
+            file_kind: FileKind::Markdown,
+        }
+    }
+
+    pub(crate) fn from_file_summary(summary: local_core::RecentFileSummary) -> Self {
+        let file_kind = FileKind::of(&summary.kind, &summary.relative_path);
+        let preview = if file_kind == FileKind::Markdown {
+            let name = summary
+                .relative_path
+                .rsplit('/')
+                .next()
+                .unwrap_or(&summary.relative_path);
+            let title = shown_name(name, EntryKind::File);
+            extract_preview_for(&summary.body_excerpt, Some(&title))
+        } else {
+            String::new()
+        };
+        Self {
+            relative_path: summary.relative_path,
+            mtime_ns: summary.mtime_ns,
+            preview,
+            file_kind,
         }
     }
 }
@@ -225,24 +299,30 @@ fn reveal_label(path: &str, platform: Platform) -> String {
     format!("Show {path} in {manager}")
 }
 
-/// A note in Recent and in the Files home gallery.
+/// A file in Recent and in the Files home gallery.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecentNote {
-    /// The note's title: its file name without the extension.
+    /// The file's display name: Markdown notes omit `.md`, other files keep
+    /// their full name.
     pub title: String,
     pub relative_path: String,
-    /// Whether another note in the list has the same title, such as
-    /// `Plan.md` and `Ideas/Plan.md`, so the note shows its path to tell
+    /// Kind of workspace file, used to choose a thumbnail preview style.
+    pub file_kind: FileKind,
+    /// Lowercase file extension with a leading dot (such as `".pdf"` or
+    /// `".docx"`), or `None` when the file name has no extension.
+    pub extension: Option<String>,
+    /// Whether another file in the list has the same title, such as
+    /// `Plan.md` and `Ideas/Plan.md`, so the card shows its path to tell
     /// them apart.
     pub shares_title: bool,
-    /// Immediate parent folder name, or `None` when the note sits at the
+    /// Immediate parent folder name, or `None` when the file sits at the
     /// workspace root.
     pub folder: Option<String>,
-    /// When the note's file was last modified.
+    /// When the file was last modified.
     pub modified: Timestamp,
     /// Concise date or time label formatted relative to now.
     pub date_label: String,
-    /// Bounded plain-text preview of the note's body.
+    /// Bounded plain-text preview for Markdown notes; empty for other files.
     pub preview: String,
 }
 
@@ -351,10 +431,17 @@ impl RecentNote {
             .iter()
             .zip(&titles)
             .map(|(entry, title)| {
+                let name = entry
+                    .relative_path
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or(&entry.relative_path);
                 let modified = timestamp_from_mtime_ns(entry.mtime_ns);
                 Self {
                     title: title.clone(),
                     relative_path: entry.relative_path.clone(),
+                    file_kind: entry.file_kind,
+                    extension: lowercase_extension(name),
                     shares_title: titles.iter().filter(|other| *other == title).count() > 1,
                     folder: folder_name(&entry.relative_path),
                     modified,
@@ -667,7 +754,54 @@ mod tests {
             relative_path: path.to_owned(),
             mtime_ns: i64::try_from(ts.as_nanosecond()).unwrap(),
             preview: preview.to_owned(),
+            file_kind: FileKind::from_path(path),
         }
+    }
+
+    #[test]
+    fn file_kind_and_lowercase_extension_classify_workspace_files() {
+        assert_eq!(
+            FileKind::of("markdown", "Notes/Plan.md"),
+            FileKind::Markdown
+        );
+        assert_eq!(FileKind::of("file", "Docs/Report.PDF"), FileKind::Pdf);
+        assert_eq!(FileKind::of("file", "Docs/Brief.docx"), FileKind::Document);
+        assert_eq!(FileKind::of("file", "Docs/Legacy.doc"), FileKind::Document);
+        assert_eq!(FileKind::of("file", "Docs/Memo.rtf"), FileKind::Document);
+        assert_eq!(
+            FileKind::of("file", "Slides/Deck.PPTX"),
+            FileKind::Presentation
+        );
+        assert_eq!(
+            FileKind::of("file", "Slides/Talk.key"),
+            FileKind::Presentation
+        );
+        assert_eq!(
+            FileKind::of("file", "Data/Budget.xlsx"),
+            FileKind::Spreadsheet
+        );
+        assert_eq!(
+            FileKind::of("file", "Data/Export.CSV"),
+            FileKind::Spreadsheet
+        );
+        assert_eq!(FileKind::of("file", "Media/Photo.PNG"), FileKind::Image);
+        assert_eq!(FileKind::of("file", "Media/Vector.svg"), FileKind::Image);
+        assert_eq!(FileKind::of("file", "Notes/readme.txt"), FileKind::Other);
+        assert_eq!(FileKind::of("file", "Makefile"), FileKind::Other);
+
+        assert_eq!(lowercase_extension("Report.PDF").as_deref(), Some(".pdf"));
+        assert_eq!(lowercase_extension("Deck.PPTX").as_deref(), Some(".pptx"));
+        assert_eq!(lowercase_extension("Makefile"), None);
+        assert_eq!(lowercase_extension(".env"), None);
+
+        let pdf = RecentEntry::from_file_summary(local_core::RecentFileSummary {
+            relative_path: "Docs/Report.PDF".to_owned(),
+            kind: "file".to_owned(),
+            mtime_ns: 0,
+            body_excerpt: "ignored".to_owned(),
+        });
+        assert_eq!(pdf.file_kind, FileKind::Pdf);
+        assert!(pdf.preview.is_empty());
     }
 
     #[test]
