@@ -988,8 +988,14 @@ pub(crate) fn empty_state_with(
     controls: Option<impl FnOnce(&mut Ui)>,
 ) {
     let palette = Palette::of(ui.ctx());
+    let remaining = (ui.clip_rect().bottom() - ui.cursor().top()).max(0.0);
+    let content_height = if icon.is_some() { 56.0 } else { 0.0 }
+        + 24.0
+        + if text.is_some() { 36.0 } else { 0.0 }
+        + if controls.is_some() { 40.0 } else { 0.0 };
+    let top = ((remaining - content_height) * 0.42).max(SPACE_48);
     ui.vertical_centered(|ui| {
-        ui.add_space(SPACE_48);
+        ui.add_space(top);
         ui.spacing_mut().item_spacing.y = SPACE_8;
         if let Some(icon) = icon {
             let (rect, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());

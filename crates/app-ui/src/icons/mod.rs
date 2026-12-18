@@ -1,9 +1,9 @@
-//! Noura's interface icons: Lucide's outlines on a 24-unit grid, rendered
-//! bolder with subtle fills on closed shapes when active (or filled solid for
-//! the orb). Each icon renders once per size and stays as a texture, tinted
-//! where it draws.
+//! Noura's interface icons: Heroicons on a 24-unit grid, using the outline
+//! style when inactive and the solid style when active (plus a geometric
+//! circle ring for the orb that fills solid when active). Each icon renders
+//! once per size and stays as a texture, tinted where it draws.
 
-mod lucide;
+mod heroicons;
 
 use std::{collections::HashMap, sync::Arc};
 
@@ -13,11 +13,11 @@ use egui::{
 };
 use resvg::{tiny_skia, usvg};
 
-/// An icon's Lucide SVG elements on a 24-unit grid.
+/// An icon's outline and solid SVG elements on a 24-unit grid.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Icon {
     name: &'static str,
-    elements: &'static [&'static str],
+    glyph: heroicons::Glyph,
     solid: bool,
 }
 
@@ -42,68 +42,68 @@ pub(crate) fn of_page(page_id: &str) -> Option<Icon> {
 }
 
 macro_rules! icons {
-    ($($name:ident => $elements:ident $(, $solid:expr)?;)*) => {
+    ($($name:ident => $glyph:ident $(, $solid:expr)?;)*) => {
         $(pub(crate) const $name: Icon = Icon {
             name: stringify!($name),
-            elements: lucide::$elements,
+            glyph: heroicons::$glyph,
             solid: false $(|| $solid)?,
         };)*
     };
 }
 
 icons! {
-    FILES => FILES;
-    TASKS => SQUARE_CHECK;
+    FILES => DOCUMENT_DUPLICATE;
+    TASKS => CLIPBOARD_DOCUMENT_CHECK;
     CALENDAR => CALENDAR;
     // An orb: a ring, filled solid while its page shows.
     AI => CIRCLE, true;
-    PROJECTS => FOLDER_KANBAN;
-    SEARCH => SEARCH;
-    SETTINGS => SETTINGS;
+    PROJECTS => VIEW_COLUMNS;
+    SEARCH => MAGNIFYING_GLASS;
+    SETTINGS => COG_6_TOOTH;
     FOLDER => FOLDER;
     FOLDER_OPEN => FOLDER_OPEN;
-    NOTE => FILE_TEXT;
-    PDF => FILE_TYPE;
-    IMAGE => FILE_IMAGE;
+    NOTE => DOCUMENT_TEXT;
+    PDF => DOCUMENT;
+    IMAGE => PHOTO;
     CARET_RIGHT => CHEVRON_RIGHT;
     CARET_DOWN => CHEVRON_DOWN;
-    NEW_NOTE => SQUARE_PEN;
+    NEW_NOTE => PENCIL_SQUARE;
     NEW_FOLDER => FOLDER_PLUS;
-    COLLAPSE => CHEVRONS_DOWN_UP;
-    DONE => CIRCLE_CHECK;
+    COLLAPSE => CHEVRON_UP_DOWN;
+    DONE => CHECK_CIRCLE;
     PLUS => PLUS;
-    CLOSE => X;
+    CLOSE => X_MARK;
     CARET_LEFT => CHEVRON_LEFT;
     CALENDAR_BLANK => CALENDAR;
-    TEXT_AA => A_LARGE_SMALL;
-    KEYBOARD => KEYBOARD;
-    USER_CIRCLE => CIRCLE_USER;
+    TEXT_AA => SWATCH;
+    KEYBOARD => COMMAND_LINE;
+    USER_CIRCLE => USER_CIRCLE;
     FOLDER_SIMPLE => FOLDER;
-    PUZZLE_PIECE => PUZZLE;
-    PLUGS_CONNECTED => PLUG;
-    ARROWS_CLOCKWISE => REFRESH_CW;
-    INFO => INFO;
+    PUZZLE_PIECE => PUZZLE_PIECE;
+    PLUGS_CONNECTED => LINK;
+    ARROWS_CLOCKWISE => ARROW_PATH;
+    INFO => INFORMATION_CIRCLE;
     SUN => SUN;
     MOON => MOON;
-    DESKTOP => MONITOR;
+    DESKTOP => COMPUTER_DESKTOP;
     ARROW_UP_RIGHT => ARROW_UP_RIGHT;
-    COPY => COPY;
+    COPY => DOCUMENT_DUPLICATE;
     CHECK => CHECK;
-    WARNING => TRIANGLE_EXCLAMATION_POINT;
+    WARNING => EXCLAMATION_TRIANGLE;
     CIRCLE => CIRCLE, true;
-    FILE => FILE;
-    SEND => SEND;
-    MORE => ELLIPSIS;
+    FILE => DOCUMENT;
+    SEND => PAPER_AIRPLANE;
+    MORE => ELLIPSIS_HORIZONTAL;
     TRASH => TRASH;
     FOLDER_PLUS => FOLDER_PLUS;
-    STOP => SQUARE;
-    SPINNER => LOADER_CIRCLE;
+    STOP => STOP;
+    SPINNER => ARROW_PATH;
     BACK => ARROW_LEFT;
-    FAILED => CIRCLE_X;
-    KEY => KEY_ROUND;
-    DOWNLOAD => DOWNLOAD;
-    TRANSLATE => LANGUAGES;
-    BROADCAST => RADIO;
+    FAILED => X_CIRCLE;
+    KEY => KEY;
+    DOWNLOAD => ARROW_DOWN_TRAY;
+    TRANSLATE => LANGUAGE;
+    BROADCAST => SIGNAL;
 }
 
 /// Draw `icon` in `rect`, in `color`, filled when `filled`, centred and
@@ -137,7 +137,7 @@ fn texture(ctx: &Context, icon: Icon, filled: bool, side: u32) -> Option<Texture
     if let Some(texture) = cache.lock().get(&key) {
         return Some(texture.clone());
     }
-    let image = render(icon.elements, filled, icon.solid, side)?;
+    let image = render(icon.glyph, filled, icon.solid, side)?;
     let texture = ctx.load_texture(
         format!("icon-{}-{filled}-{side}", icon.name),
         image,
@@ -147,37 +147,24 @@ fn texture(ctx: &Context, icon: Icon, filled: bool, side: u32) -> Option<Texture
     Some(texture)
 }
 
-fn is_closed_element(element: &str) -> bool {
-    element.starts_with("<rect ")
-        || element.starts_with("<circle ")
-        || element.starts_with("<ellipse ")
-        || element.starts_with("<polygon ")
-        || (element.starts_with("<path ")
-            && (element.ends_with(r#"z"/>"#) || element.ends_with(r#"Z"/>"#)))
-}
-
-/// Render `elements` white on a transparent square `side` pixels wide.
-fn render(elements: &[&str], filled: bool, solid: bool, side: u32) -> Option<ColorImage> {
-    let body: String = elements
-        .iter()
-        .map(|element| {
-            if filled && !solid && !element.contains("fill=") && is_closed_element(element) {
-                element.replacen("/>", r#" fill="white" fill-opacity="0.16"/>"#, 1)
-            } else {
-                (*element).to_owned()
-            }
-        })
-        .collect();
-    let (fill, stroke_width) = if filled && solid {
-        ("white", "1.85")
-    } else if filled {
-        ("none", "2.25")
+/// Render `glyph` white on a transparent square `side` pixels wide.
+fn render(glyph: heroicons::Glyph, filled: bool, solid: bool, side: u32) -> Option<ColorImage> {
+    let svg = if !filled {
+        let body = glyph.outline.join("");
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">{body}</svg>"#
+        )
+    } else if solid {
+        let body = glyph.solid.join("");
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="white" stroke="white" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">{body}</svg>"#
+        )
     } else {
-        ("none", "1.85")
+        let body = glyph.solid.join("");
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="white" stroke="none">{body}</svg>"#
+        )
     };
-    let svg = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="{fill}" stroke="white" stroke-width="{stroke_width}" stroke-linecap="round" stroke-linejoin="round">{body}</svg>"#
-    );
     let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).ok()?;
     let mut pixmap = tiny_skia::Pixmap::new(side, side)?;
     let scale = side as f32 / 24.0;
@@ -264,7 +251,7 @@ mod tests {
             BROADCAST,
         ] {
             for filled in [false, true] {
-                let image = render(icon.elements, filled, icon.solid, 24).expect(icon.name);
+                let image = render(icon.glyph, filled, icon.solid, 24).expect(icon.name);
                 assert!(
                     image.pixels.iter().any(|pixel| pixel.a() > 0),
                     "{} (filled={filled})",
@@ -272,14 +259,14 @@ mod tests {
                 );
             }
         }
-        let regular_ai = render(AI.elements, false, AI.solid, 24).expect("AI regular");
-        let filled_ai = render(AI.elements, true, AI.solid, 24).expect("AI filled");
+        let regular_ai = render(AI.glyph, false, AI.solid, 24).expect("AI regular");
+        let filled_ai = render(AI.glyph, true, AI.solid, 24).expect("AI filled");
         let opaque =
             |image: &ColorImage| image.pixels.iter().filter(|pixel| pixel.a() > 200).count();
         assert!(opaque(&filled_ai) > opaque(&regular_ai));
 
-        let regular_tasks = render(TASKS.elements, false, TASKS.solid, 24).expect("TASKS regular");
-        let filled_tasks = render(TASKS.elements, true, TASKS.solid, 24).expect("TASKS filled");
+        let regular_tasks = render(TASKS.glyph, false, TASKS.solid, 24).expect("TASKS regular");
+        let filled_tasks = render(TASKS.glyph, true, TASKS.solid, 24).expect("TASKS filled");
         assert_ne!(regular_tasks.pixels, filled_tasks.pixels);
     }
 }
