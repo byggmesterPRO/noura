@@ -148,7 +148,8 @@ pub(crate) fn section(
                 ui.label("Enter the code we emailed you. It expires in 10 minutes.");
                 let id = ui.make_persistent_id("reset-code");
                 let mut typed: String = ui.data_mut(|data| data.get_temp(id).unwrap_or_default());
-                ui.add(TextEdit::singleline(&mut typed).hint_text("Reset code"));
+                ui.add(TextEdit::singleline(&mut typed).hint_text("Reset code"))
+                    .accessible_name("Reset code");
                 ui.data_mut(|data| data.insert_temp(id, typed.clone()));
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
@@ -163,11 +164,11 @@ pub(crate) fn section(
             });
         }
         AccountPhase::KitLost => {
-            group(ui, "This kit can't recover your account", |ui| {
-                ui.label("The server backup doesn't include your kit's devices. Reset your devices to continue.");
+            group(ui, "This kit can\u{2019}t recover your account", |ui| {
+                ui.label("The server backup doesn\u{2019}t include your kit\u{2019}s devices. Reset your devices to continue.");
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
-                    if primary_button(ui, "Reset devices", !screen.busy).clicked() {
+                    if btn(ui, "Reset devices", Variant::Default, !screen.busy) {
                         actions.push(AccountAction::StartReset);
                     }
                     if btn(ui, "Cancel", Variant::Ghost, true) {
@@ -178,10 +179,10 @@ pub(crate) fn section(
         }
         AccountPhase::ChainStopped => {
             group(ui, "Sync stopped for your account", |ui| {
-                ui.label("The server's device list doesn't match this computer. Reset your devices to continue.");
+                ui.label("The server\u{2019}s device list doesn\u{2019}t match this computer. Reset your devices to continue.");
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
-                    if primary_button(ui, "Reset devices", !screen.busy).clicked() {
+                    if btn(ui, "Reset devices", Variant::Default, !screen.busy) {
                         actions.push(AccountAction::StartReset);
                     }
                     if btn(ui, "Try again", Variant::Outline, !screen.busy) {
@@ -196,7 +197,7 @@ pub(crate) fn section(
             signed_in_section(ui, &screen, signed_in, &mut actions, picker);
         }
         AccountPhase::Retired { .. } => {
-            group(ui, "Your account's devices were reset", |ui| {
+            group(ui, "Your account\u{2019}s devices were reset", |ui| {
                 ui.label("Someone with access to your email started a new device list, so this computer stopped syncing.");
                 description(
                     ui,
@@ -270,22 +271,25 @@ fn workspaces_group(
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
                 ui.label(&row.name);
-                if view.downloading == Some(row.workspace) {
-                    description(ui, "Downloading\u{2026}");
-                    if btn(ui, "Cancel", Variant::Ghost, true) {
-                        actions.push(AccountAction::CancelDownload);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = SPACE_8;
+                    if view.downloading == Some(row.workspace) {
+                        if btn(ui, "Cancel", Variant::Ghost, true) {
+                            actions.push(AccountAction::CancelDownload);
+                        }
+                        description(ui, "Downloading\u{2026}");
+                    } else if let Some(folder) = &row.folder {
+                        description(ui, &format!("In {}", folder.display()));
+                    } else if btn(
+                        ui,
+                        &format!("Download {}", row.name),
+                        Variant::Outline,
+                        !screen.busy && view.downloading.is_none(),
+                    ) && let Some(folder) = picker.pick_folder("Choose an empty folder")
+                    {
+                        chosen = Some((row.workspace, folder));
                     }
-                } else if let Some(folder) = &row.folder {
-                    description(ui, &format!("In {}", folder.display()));
-                } else if btn(
-                    ui,
-                    &format!("Download {}", row.name),
-                    Variant::Outline,
-                    !screen.busy && view.downloading.is_none(),
-                ) && let Some(folder) = picker.pick_folder("Choose an empty folder")
-                {
-                    chosen = Some((row.workspace, folder));
-                }
+                });
             });
         }
     });
@@ -386,7 +390,7 @@ fn invitation_group(
                         if *confirmed {
                             description(
                                 ui,
-                                &format!("Waiting for {inviter}'s computer to finish."),
+                                &format!("Waiting for {inviter}\u{2019}s computer to finish."),
                             );
                         } else if btn(ui, "Codes match", Variant::Default, true) {
                             actions.push(AccountAction::ConfirmInvitationCode);
@@ -447,7 +451,7 @@ fn signed_out(
                 if screen.reconnecting {
                     "Noura keeps trying the server."
                 } else {
-                    "This computer couldn't connect."
+                    "This computer couldn\u{2019}t connect."
                 },
             );
             if btn(ui, "Try again", Variant::Outline, !screen.busy) {
@@ -499,7 +503,7 @@ fn recovering(ui: &mut Ui, review: &RecoveryView, actions: &mut Vec<AccountActio
         }
     });
     if !review.members.is_empty() {
-        group(ui, "Workspaces your kit doesn't list", |ui| {
+        group(ui, "Workspaces your kit doesn\u{2019}t list", |ui| {
             ui.label("Recover only if you know every member:");
             for line in &review.members {
                 ui.label(line);
@@ -507,7 +511,7 @@ fn recovering(ui: &mut Ui, review: &RecoveryView, actions: &mut Vec<AccountActio
         });
     }
     if !review.unverified.is_empty() {
-        group(ui, "Workspaces Noura couldn't check", |ui| {
+        group(ui, "Workspaces Noura couldn\u{2019}t check", |ui| {
             for line in &review.unverified {
                 alert(ui, line);
             }
@@ -521,7 +525,7 @@ fn recovering(ui: &mut Ui, review: &RecoveryView, actions: &mut Vec<AccountActio
                 actions.push(AccountAction::ToggleKeep(*device));
             }
         }
-        if primary_button(ui, "Recover this account", true).clicked() {
+        if primary_button(ui, "Recover", true).clicked() {
             actions.push(AccountAction::ConfirmRecovery);
         }
     });
@@ -575,7 +579,7 @@ fn reset_groups(ui: &mut Ui, view: &SignedInView, actions: &mut Vec<AccountActio
                 Some(shown) => {
                     ui.label("Compare this code with theirs over a channel you trust:");
                     code(ui, shown);
-                    if btn(ui, "Codes match, accept", Variant::Default, true) {
+                    if btn(ui, "Codes match", Variant::Default, true) {
                         actions.push(AccountAction::ConfirmAcceptReset);
                     }
                 }
@@ -590,9 +594,11 @@ fn reset_groups(ui: &mut Ui, view: &SignedInView, actions: &mut Vec<AccountActio
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
                     ui.label(request.label());
-                    if btn(ui, "Accept this reset", Variant::Outline, true) {
-                        actions.push(AccountAction::AcceptReset(index));
-                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if btn(ui, "Accept", Variant::Outline, true) {
+                            actions.push(AccountAction::AcceptReset(index));
+                        }
+                    });
                 });
             }
         });
@@ -613,15 +619,30 @@ fn plan_group(ui: &mut Ui, plan: &app_core::account::PlanView, actions: &mut Vec
             );
         }
         for over in &plan.over_plan {
-            ui.horizontal_wrapped(|ui| {
+            ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
-                ui.label(format!(
-                    "{} is read-only. Its synced copy closes {}.",
-                    over.name, over.closes
-                ));
-                if btn(ui, "Keep synced", Variant::Outline, true) {
-                    actions.push(AccountAction::KeepSynced(over.workspace));
-                }
+                let button = Btn::new("Keep synced")
+                    .variant(Variant::Outline)
+                    .size(Size::Sm);
+                let text_width = (ui.available_width() - button.measure(ui) - SPACE_8).max(0.0);
+                ui.allocate_ui_with_layout(
+                    egui::vec2(text_width, 0.0),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        ui.add(
+                            egui::Label::new(format!(
+                                "{} is read-only. Its synced copy closes {}.",
+                                over.name, over.closes
+                            ))
+                            .wrap(),
+                        );
+                    },
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if button.show(ui).clicked() {
+                        actions.push(AccountAction::KeepSynced(over.workspace));
+                    }
+                });
             });
         }
         ui.horizontal(|ui| {
@@ -653,7 +674,7 @@ fn signed_in_section(
     for warning in &view.alerts {
         alert(ui, &warning.text);
         if let Some(device) = warning.end_sessions
-            && btn(ui, "Sign that device out", Variant::Destructive, true)
+            && btn(ui, "Sign out", Variant::Destructive, true)
         {
             actions.push(AccountAction::EndSessions(device));
         }
@@ -684,14 +705,16 @@ fn signed_in_section(
                 }
             }
             None => {
-                ui.label("Approve only a device you're signing in yourself.");
+                ui.label("Approve only a device you\u{2019}re signing in yourself.");
                 for (index, request) in view.requests.iter().enumerate() {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = SPACE_8;
                         ui.label(request.label());
-                        if btn(ui, "Approve", Variant::Default, true) {
-                            actions.push(AccountAction::Approve(index));
-                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if btn(ui, "Approve", Variant::Default, true) {
+                                actions.push(AccountAction::Approve(index));
+                            }
+                        });
                     });
                 }
             }
@@ -702,22 +725,35 @@ fn signed_in_section(
             if index > 0 {
                 ui.separator();
             }
-            ui.horizontal_wrapped(|ui| {
+            ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
-                ui.label(RichText::new(device.title()).strong());
-                description(ui, &device.how);
-                if !device.this_device && !device.removed {
-                    let label = if device.recovery { "Revoke" } else { "Remove" };
-                    if btn(ui, label, Variant::Destructive, true) {
-                        actions.push(AccountAction::Remove(device.device));
-                    }
+                let has_action = !device.this_device && !device.removed;
+                let label = if device.recovery { "Revoke" } else { "Remove" };
+                let button = Btn::new(label).variant(Variant::Destructive).size(Size::Sm);
+                let action_room = if has_action {
+                    button.measure(ui) + SPACE_8
+                } else {
+                    0.0
+                };
+                let text_width = (ui.available_width() - action_room).max(0.0);
+                ui.vertical(|ui| {
+                    ui.set_width(text_width);
+                    ui.label(RichText::new(device.title()).strong());
+                    description(ui, &device.how);
+                });
+                if has_action {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if button.show(ui).clicked() {
+                            actions.push(AccountAction::Remove(device.device));
+                        }
+                    });
                 }
             });
         }
     });
     if let Some(removal) = &view.removal {
         group(ui, "Remove a device", |ui| {
-            ui.label("Once removed, it can't read anything written after.");
+            ui.label("Once removed, it can\u{2019}t read anything written after.");
             ui.label(RichText::new(&removal.label).strong());
             if !removal.with_it.is_empty() {
                 ui.label("Devices it approved go too. Keep any you recognize:");
@@ -774,7 +810,7 @@ fn signed_in_section(
             }
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
-                if btn(ui, "Export the new kit", Variant::Default, !screen.busy) {
+                if btn(ui, "Export new kit", Variant::Default, !screen.busy) {
                     actions.push(AccountAction::ConfirmExportKit);
                 }
                 if btn(ui, "Keep current kit", Variant::Ghost, true) {
@@ -786,7 +822,7 @@ fn signed_in_section(
     group(ui, "Recovery kit", |ui| match &view.kit {
         Some(kit) => {
             ui.label(format!("Saved your kit to {}.", kit.path.display()));
-            ui.label("Write this secret down now. Noura won't show it again:");
+            ui.label("Write this secret down now. Noura won\u{2019}t show it again:");
             code(ui, kit.secret.as_str());
             if btn(ui, "I wrote it down", Variant::Default, true) {
                 actions.push(AccountAction::DismissKit);

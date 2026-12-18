@@ -869,7 +869,8 @@ fn orbs_keep_running() {
     settle(&mut harness);
     {
         let add_runner = harness.get_by_role_and_label(Role::Dialog, "Add runner");
-        let input = add_runner.get_by_role_and_label(Role::TextInput, "Paste the runner's link");
+        let input =
+            add_runner.get_by_role_and_label(Role::TextInput, "Paste the runner\u{2019}s link");
         let approve = add_runner.get_by_role_and_label(Role::Button, "Approve");
         assert!(approve.accesskit_node().is_disabled());
         input.focus();
@@ -878,7 +879,7 @@ fn orbs_keep_running() {
     {
         let add_runner = harness.get_by_role_and_label(Role::Dialog, "Add runner");
         add_runner
-            .get_by_role_and_label(Role::TextInput, "Paste the runner's link")
+            .get_by_role_and_label(Role::TextInput, "Paste the runner\u{2019}s link")
             .type_text("https://runner.example/pair/abc");
     }
     settle(&mut harness);

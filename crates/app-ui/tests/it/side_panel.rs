@@ -26,7 +26,7 @@ fn opened(app_data: &std::path::Path, folder: &std::path::Path) -> Ui {
 fn listed(harness: &Ui) -> Vec<String> {
     harness
         .get_by_role_and_label(Role::Navigation, "Side panel navigation")
-        .query_all(By::new().role(Role::Button))
+        .query_all(By::new().role(Role::TreeItem))
         .filter_map(|node| node.accesskit_node().label())
         .collect()
 }
@@ -42,7 +42,11 @@ fn the_side_panel_browses_and_filters_files_and_opens_one_beside_the_note() {
         .click();
     settle(&mut harness);
     harness.get_by_label("Open a page");
-    harness.get_by_label("Choose a page to show in the side panel.");
+    assert!(
+        harness
+            .query_by_label("Choose a page to show in the side panel.")
+            .is_none()
+    );
     harness
         .get_by_role_and_label(Role::Button, "Show side panel navigation")
         .click();
@@ -52,12 +56,13 @@ fn the_side_panel_browses_and_filters_files_and_opens_one_beside_the_note() {
     // A folder opens in the side panel only.
     harness
         .get_by_role_and_label(Role::Navigation, "Side panel navigation")
-        .get_by_role_and_label(Role::Button, "Plans")
+        .get_by_role_and_label(Role::TreeItem, "Plans")
         .click();
     settle(&mut harness);
     assert_eq!(listed(&harness), ["Plans", "Garden", "Inbox"]);
     assert!(
         harness
+            .get_by_role_and_label(Role::Tree, "Files")
             .query_by_role_and_label(Role::TreeItem, "Garden")
             .is_none(),
         "the sidebar's folder stays closed"
@@ -71,7 +76,7 @@ fn the_side_panel_browses_and_filters_files_and_opens_one_beside_the_note() {
 
     harness
         .get_by_role_and_label(Role::Navigation, "Side panel navigation")
-        .get_by_role_and_label(Role::Button, "Garden")
+        .get_by_role_and_label(Role::TreeItem, "Garden")
         .click();
     settle(&mut harness);
     // The side tab is the tab bar's: selected, reached by the keyboard,

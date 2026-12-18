@@ -5,9 +5,9 @@
 use app_core::App;
 use egui::{Frame, Key, RichText, Stroke, TextEdit, Ui, UiBuilder, accesskit::Role};
 
-use crate::theme::{HAIRLINE, SPACE_0, SPACE_6, SPACE_8, SPACE_12, margin_xy};
+use crate::theme::{HAIRLINE, SPACE_0, SPACE_4, SPACE_8, margin_xy};
 use crate::{
-    common::{Btn, NodeBounds, Size, section_card},
+    common::{Btn, NodeBounds, Size},
     icons,
     theme::{BODY_SIZE, Palette},
 };
@@ -31,7 +31,7 @@ pub(crate) fn page(ui: &mut Ui, app: &mut App, view: &mut IgnoredFilesView) {
     let palette = Palette::of(ui.ctx());
     let mut removed = None;
     if !list.patterns.is_empty() {
-        section_card(ui.ctx()).show(ui, |ui| {
+        ui.vertical(|ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = SPACE_0;
             for (index, pattern) in list.patterns.iter().enumerate() {
@@ -44,7 +44,7 @@ pub(crate) fn page(ui: &mut Ui, app: &mut App, view: &mut IgnoredFilesView) {
                     );
                 }
                 Frame::new()
-                    .inner_margin(margin_xy(SPACE_12, SPACE_8))
+                    .inner_margin(margin_xy(SPACE_0, SPACE_4))
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.horizontal(|ui| {
@@ -66,7 +66,7 @@ pub(crate) fn page(ui: &mut Ui, app: &mut App, view: &mut IgnoredFilesView) {
                     });
             }
         });
-        ui.add_space(SPACE_6); // half-step: the list to the field under it
+        ui.add_space(SPACE_8);
     }
     let mut add = false;
     ui.horizontal(|ui| {

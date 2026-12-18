@@ -12,8 +12,8 @@ use egui::{
 };
 
 use crate::theme::{
-    HAIRLINE, SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24, control_radius, control_sm_radius,
-    margin, margin_xy, modal_frame, modal_radius,
+    HAIRLINE, SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24, margin, margin_xy, modal_frame,
+    modal_radius,
 };
 use crate::{
     FolderPicker,
@@ -151,8 +151,8 @@ pub(crate) fn show(
                 .id_salt(("settings-content", &settings.section))
                 .auto_shrink(false)
                 .show(&mut content_ui, |ui| {
-                    let width = (ui.available_width() - 80.0).min(CONTENT_WIDTH);
-                    let side = ((ui.available_width() - width) / 2.0).max(40.0);
+                    let width = (ui.available_width() - 80.0).clamp(0.0, CONTENT_WIDTH);
+                    let side = ((ui.available_width() - width) / 2.0).clamp(40.0, i8::MAX as f32);
                     // The section's title shares the baseline of the
                     // sheet's own title across the sidebar.
                     Frame::new()
@@ -174,8 +174,8 @@ pub(crate) fn show(
             );
             let mut close_ui = ui.new_child(UiBuilder::new().max_rect(close_rect));
             close = Btn::icon_only(icons::CLOSE, "Close")
+                .variant(Variant::Ghost)
                 .size(Size::Sm)
-                .fill(palette.secondary)
                 .show(&mut close_ui)
                 .clicked();
         });
@@ -218,64 +218,68 @@ fn nav(ui: &mut Ui, app: &mut App, settings: &Settings, opened: bool) {
         .id_salt("settings-sections")
         .auto_shrink(false)
         .show(ui, |ui| {
-            ui.bounded_scope(builder, |ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                let groups = app.matching_settings_sections();
-                if groups.is_empty() {
-                    let builder = UiBuilder::new().accessibility_role(Role::Status);
-                    ui.bounded_scope(builder, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.add_space(SPACE_8);
-                            ui.label(
-                                RichText::new("No settings found.")
-                                    .size(BODY_SIZE)
-                                    .color(palette.muted_foreground),
-                            );
+            // Inset keeps 3 px focus halos inside the scroll clip rect.
+            Frame::new().inner_margin(margin(SPACE_4)).show(ui, |ui| {
+                let width = ui.available_width();
+                ui.bounded_scope(builder, |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    let groups = app.matching_settings_sections();
+                    if groups.is_empty() {
+                        let builder = UiBuilder::new().accessibility_role(Role::Status);
+                        ui.bounded_scope(builder, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.add_space(SPACE_8);
+                                ui.label(
+                                    RichText::new("No settings found")
+                                        .size(BODY_SIZE)
+                                        .color(palette.muted_foreground),
+                                );
+                            });
                         });
-                    });
-                }
-                for (index, (group, sections)) in groups.into_iter().enumerate() {
-                    if index > 0 {
-                        ui.add_space(SPACE_24);
                     }
-                    let builder = UiBuilder::new()
-                        .accessibility_role(Role::Group)
-                        .accessibility_label(group.title());
-                    ui.bounded_scope(builder, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.set_height(16.0);
-                            ui.add_space(SPACE_8);
-                            ui.label(
-                                RichText::new(group.title())
-                                    .size(SUPPORTING_SIZE)
-                                    .color(palette.muted_foreground),
-                            );
-                        });
-                        ui.add_space(SPACE_8);
-                        for (index, section) in sections.into_iter().enumerate() {
-                            if index > 0 {
-                                ui.add_space(SPACE_4);
-                            }
-                            let selected = section.id == settings.section;
-                            let mut btn = Btn::new(&section.title)
-                                .icon(section_icon(&section.id))
-                                .variant(Variant::Ghost)
-                                .size(Size::Sm)
-                                .current(selected)
-                                .width(width);
-                            if selected {
-                                btn = btn.fill(palette.sidebar_accent);
-                            }
-                            let response = btn.show(ui);
-                            if selected && opened {
-                                response.request_focus();
-                            }
-                            if response.clicked() {
-                                chosen = Some(section.id.clone());
-                            }
+                    for (index, (group, sections)) in groups.into_iter().enumerate() {
+                        if index > 0 {
+                            ui.add_space(SPACE_24);
                         }
-                    });
-                }
+                        let builder = UiBuilder::new()
+                            .accessibility_role(Role::Group)
+                            .accessibility_label(group.title());
+                        ui.bounded_scope(builder, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.set_height(16.0);
+                                ui.add_space(SPACE_8);
+                                ui.label(
+                                    RichText::new(group.title())
+                                        .size(SUPPORTING_SIZE)
+                                        .color(palette.muted_foreground),
+                                );
+                            });
+                            ui.add_space(SPACE_8);
+                            for (index, section) in sections.into_iter().enumerate() {
+                                if index > 0 {
+                                    ui.add_space(SPACE_4);
+                                }
+                                let selected = section.id == settings.section;
+                                let mut btn = Btn::new(&section.title)
+                                    .icon(section_icon(&section.id))
+                                    .variant(Variant::Ghost)
+                                    .size(Size::Sm)
+                                    .current(selected)
+                                    .width(width);
+                                if selected {
+                                    btn = btn.fill(palette.sidebar_accent);
+                                }
+                                let response = btn.show(ui);
+                                if selected && opened {
+                                    response.request_focus();
+                                }
+                                if response.clicked() {
+                                    chosen = Some(section.id.clone());
+                                }
+                            }
+                        });
+                    }
+                });
             });
         });
     if let Some(id) = chosen {
@@ -311,18 +315,10 @@ pub(crate) fn alert_box(ui: &mut Ui, text: &str) {
         .accessibility_role(Role::Alert)
         .accessibility_label(text);
     ui.bounded_scope(builder, |ui| {
-        Frame::new()
-            .fill(palette.destructive.gamma_multiply(0.08))
-            .stroke(Stroke::new(
-                HAIRLINE,
-                palette.destructive.gamma_multiply(0.25),
-            ))
-            .corner_radius(control_sm_radius())
-            .inner_margin(margin_xy(SPACE_12, SPACE_8))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.add(egui::Label::new(RichText::new(text).color(palette.destructive)).wrap());
-            });
+        common::status_callout(ui.ctx(), true).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.add(egui::Label::new(RichText::new(text).color(palette.destructive)).wrap());
+        });
     });
 }
 
@@ -350,14 +346,21 @@ fn content(
                 String::new()
             }
         });
+    let plugin_details_shown = settings.section == settings_section::PLUGINS
+        && settings
+            .plugin_details
+            .as_deref()
+            .is_some_and(|id| app.plugins().iter().any(|row| row.id == id));
     ui.spacing_mut().item_spacing.y = SPACE_8;
-    ui.label(crate::theme::text(
-        ui.ctx(),
-        title,
-        crate::theme::LARGE_TITLE_SIZE,
-        Weight::Semibold,
-    ));
-    ui.add_space(SPACE_24);
+    if !plugin_details_shown {
+        ui.label(crate::theme::text(
+            ui.ctx(),
+            title,
+            crate::theme::LARGE_TITLE_SIZE,
+            Weight::Semibold,
+        ));
+        ui.add_space(SPACE_24);
+    }
     notice(ui, settings);
     if settings.section != settings_section::SYNC {
         view.members.refreshed = false;
@@ -401,19 +404,8 @@ fn notice(ui: &mut Ui, settings: &Settings) {
         NoticeKind::Done => (Role::Status, palette.foreground),
     };
     let builder = UiBuilder::new().accessibility_role(role);
-    let frame = match notice.kind {
-        NoticeKind::Problem => Frame::new()
-            .fill(palette.destructive.gamma_multiply(0.08))
-            .stroke(Stroke::new(
-                HAIRLINE,
-                palette.destructive.gamma_multiply(0.25),
-            ))
-            .corner_radius(control_sm_radius())
-            .inner_margin(margin_xy(SPACE_16, SPACE_12)),
-        NoticeKind::Done => {
-            common::callout_frame(ui.ctx()).inner_margin(margin_xy(SPACE_16, SPACE_12))
-        }
-    };
+    let frame = common::status_callout(ui.ctx(), matches!(notice.kind, NoticeKind::Problem))
+        .inner_margin(margin_xy(SPACE_16, SPACE_12));
     ui.bounded_scope(builder, |ui| {
         frame.show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -671,7 +663,7 @@ fn ai_tools(ui: &mut Ui, app: &mut App) {
                         Frame::new()
                             .fill(palette.muted)
                             .stroke(Stroke::new(HAIRLINE, palette.border))
-                            .corner_radius(control_radius())
+                            .corner_radius(crate::theme::control_radius())
                             .inner_margin(margin(SPACE_16))
                             .show(ui, |ui| {
                                 ui.set_width(ui.available_width());
