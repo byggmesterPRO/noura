@@ -217,7 +217,7 @@ fn a_tall_pdf_page_renders_at_the_screens_density() {
 
     // Find scrolls 12,800 points down the page to line 800 and marks
     // "needle" there.
-    let field = harness.get_by_role_and_label(Role::TextInput, "Search PDF");
+    let field = harness.get_by_role_and_label(Role::TextInput, "Find in PDF");
     field.focus();
     field.type_text("needle");
     step_until(&mut harness, |harness| {
@@ -290,7 +290,7 @@ fn a_pdf_search_marks_its_matches_in_light_and_dark() {
             idle(harness);
         };
         harness.state_mut().app_mut().pdf_actual_size(tab);
-        let field = harness.get_by_role_and_label(Role::TextInput, "Search PDF");
+        let field = harness.get_by_role_and_label(Role::TextInput, "Find in PDF");
         field.focus();
         field.type_text("apple");
         step_until(&mut harness, |harness| {
