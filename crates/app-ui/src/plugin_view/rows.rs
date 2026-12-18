@@ -440,7 +440,15 @@ fn header(ui: &mut Ui, table: &ViewNode, columns: &[Column], kit: &mut Kit) {
                 if response.has_focus() {
                     crate::common::focus_ring(ui.painter(), inner, control_sm_radius(), &palette);
                 }
-                let galley = text(ui, &column.title, width - 28.0, SUPPORTING_SIZE);
+                let galley = WidgetText::from(egui::RichText::new(&column.title).font(
+                    crate::theme::font(ui.ctx(), SUPPORTING_SIZE, crate::theme::Weight::Medium),
+                ))
+                .into_galley(
+                    ui,
+                    Some(TextWrapMode::Truncate),
+                    (width - 28.0).max(0.0),
+                    egui::TextStyle::Small,
+                );
                 let at = Align2::LEFT_CENTER
                     .anchor_size(pos2(rect.left() + 8.0, rect.center().y), galley.size());
                 let arrow_at = pos2(at.right() + 8.0, rect.center().y);
@@ -644,6 +652,7 @@ fn rows(ui: &mut Ui, kit: &mut Kit, list: &ViewNode, source: &Source, kind: Kind
     let selected_index = state.selected.as_ref().map(|(_, index)| *index);
 
     let palette = Palette::of(ui.ctx());
+    let dragging = reorder.then(|| drag::dragging(ui, list_id)).flatten();
     let selected_id = state.selected.as_ref().map(|(id, _)| id.clone());
     let mut drawn = Vec::with_capacity(indices.len());
     let mut clicked = None;
@@ -695,13 +704,16 @@ fn rows(ui: &mut Ui, kit: &mut Kit, list: &ViewNode, source: &Source, kind: Kind
         }
         // The background goes first, so the checkbox and a name field show
         // on a selected or hovered row.
+        let lifted = dragging
+            .as_ref()
+            .is_some_and(|dragged| dragged.item == row.id);
         let sidebar = matches!(kit.place, super::Place::Sidebar(_));
         paint_row(
             ui,
             rect,
             &response,
             row,
-            (is_selected, sidebar),
+            (is_selected, sidebar, lifted),
             columns.is_some(),
             &palette,
         );
@@ -805,7 +817,7 @@ fn rows(ui: &mut Ui, kit: &mut Kit, list: &ViewNode, source: &Source, kind: Kind
         kit.events.push(PluginEvent::Chosen(item));
     }
     if reorder && let Source::Nodes(nodes) = source {
-        drop_in_list(ui, kit, list, nodes, area);
+        drop_in_list(ui, kit, list, nodes, area, dragging.as_deref());
     }
 
     // Pointer and focus changes, then what the keys asked for.
@@ -877,11 +889,18 @@ fn rows(ui: &mut Ui, kit: &mut Kit, list: &ViewNode, source: &Source, kind: Kind
 /// While an item of the reorderable list `list` is dragged, the line where
 /// it would land, and on release the move event, unless it would land
 /// where it is.
-fn drop_in_list(ui: &mut Ui, kit: &mut Kit, list: &ViewNode, nodes: &[ViewNode], area: Rect) {
-    let Some(dragged) = drag::dragging(ui, kit.id(&list.id)) else {
+fn drop_in_list(
+    ui: &mut Ui,
+    kit: &mut Kit,
+    list: &ViewNode,
+    nodes: &[ViewNode],
+    area: Rect,
+    dragged: Option<&drag::Dragged>,
+) {
+    let Some(dragged) = dragged else {
         return;
     };
-    drag::follow_pointer(ui, &dragged.label);
+    drag::follow_pointer(ui, dragged);
     let Some(from) = nodes.iter().position(|node| node.id == dragged.item) else {
         return;
     };
@@ -1006,7 +1025,7 @@ pub(super) fn paint_checkbox_box(
     if checked {
         let base = color.unwrap_or(palette.brand);
         let fill = if pressed {
-            mix(base, palette.foreground, 0.12)
+            mix(base, Color32::BLACK, 0.16)
         } else if hovered {
             mix(base, Color32::WHITE, 0.12)
         } else {
@@ -1019,7 +1038,7 @@ pub(super) fn paint_checkbox_box(
             box_rect.right_top() + vec2(-3.5, 4.0),
         ];
         let mark = if color.is_some() {
-            Color32::WHITE
+            crate::theme::contrast_ink(fill)
         } else {
             palette.primary_foreground
         };
@@ -1081,7 +1100,7 @@ fn name_field_in(ui: &mut Ui, rect: Rect, row: &Row, field: &ViewNode, kit: &mut
         .id_salt(("name-field", &row.id))
         .max_rect(area);
     let mut field_ui = ui.new_child(builder);
-    super::form::name_field(&mut field_ui, field, label, value, kit);
+    super::form::name_field_in_row(&mut field_ui, field, label, value, kit);
 }
 
 /// The button at the end of the row at `rect` that opens its menu `menu`,
@@ -1172,7 +1191,7 @@ fn paint_row(
     rect: Rect,
     response: &Response,
     row: &Row,
-    (selected, sidebar): (bool, bool),
+    (selected, sidebar, lifted): (bool, bool, bool),
     table: bool,
     palette: &Palette,
 ) {
@@ -1187,18 +1206,28 @@ fn paint_row(
         crate::theme::SPACE_0
     };
     let corner = control_sm_radius();
-    if selected || response.hovered() || response.is_pointer_button_down_on() {
-        let base = if sidebar {
-            palette.sidebar_accent
-        } else {
-            palette.accent
-        };
-        let fill = if response.is_pointer_button_down_on() {
-            mix(base, palette.foreground, 0.04)
+    let pressed = !lifted && response.is_pointer_button_down_on();
+    let hovered = !lifted && response.hovered();
+    let base = if sidebar {
+        palette.sidebar_accent
+    } else {
+        palette.accent
+    };
+    if lifted {
+        painter.rect_filled(inner, corner, palette.muted.gamma_multiply(0.45));
+    } else if selected {
+        let fill = if pressed {
+            mix(base, palette.foreground, 0.06)
+        } else if hovered {
+            mix(base, palette.foreground, 0.03)
         } else {
             base
         };
         painter.rect_filled(inner, corner, fill);
+    } else if pressed {
+        painter.rect_filled(inner, corner, mix(base, palette.foreground, 0.05));
+    } else if hovered {
+        painter.rect_filled(inner, corner, base.gamma_multiply(0.55));
     }
     if response.has_focus() {
         crate::common::focus_ring(painter, inner, corner, palette);
@@ -1284,7 +1313,9 @@ fn paint_row(
     // A colored checkbox shows or hides something, as a calendar's does,
     // so only an uncolored one marks its item done.
     let done = row.checked == Some(true) && row.color.is_none();
-    let color = if done {
+    let color = if lifted {
+        palette.muted_foreground.gamma_multiply(0.5)
+    } else if done {
         palette.muted_foreground
     } else {
         palette.foreground
@@ -1310,11 +1341,21 @@ fn paint_row(
     if let Some(warning) = warning {
         let at = Align2::RIGHT_CENTER.anchor_size(pos2(end, rect.center().y), warning.size());
         end = at.left() - 8.0;
-        painter.galley(at.min, warning, palette.destructive);
+        let warning_color = if lifted {
+            palette.destructive.gamma_multiply(0.5)
+        } else {
+            palette.destructive
+        };
+        painter.galley(at.min, warning, warning_color);
     }
     if let Some(detail) = detail {
         let at = Align2::RIGHT_CENTER.anchor_size(pos2(end, rect.center().y), detail.size());
-        painter.galley(at.min, detail, palette.muted_foreground);
+        let detail_color = if lifted {
+            palette.muted_foreground.gamma_multiply(0.5)
+        } else {
+            palette.muted_foreground
+        };
+        painter.galley(at.min, detail, detail_color);
     }
 }
 

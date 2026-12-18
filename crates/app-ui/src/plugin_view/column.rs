@@ -10,7 +10,7 @@ use crate::{
     common::{NodeBounds, mix},
     icons,
     theme::{
-        BODY_SIZE, HAIRLINE, Palette, SPACE_4, SUPPORTING_SIZE, Weight, control_radius,
+        BODY_SIZE, HAIRLINE, Palette, SPACE_4, SUPPORTING_SIZE, TITLE_SIZE, Weight, control_radius,
         control_sm_radius, font, pill,
     },
 };
@@ -98,7 +98,7 @@ pub(crate) fn header_with_icon(
         ui.ctx().accesskit_node_builder(heading_id, |builder| {
             builder.set_level(1);
         });
-        let title_font = font(ui.ctx(), BODY_SIZE + 2.0, Weight::Medium);
+        let title_font = font(ui.ctx(), TITLE_SIZE, Weight::Medium);
         let count_font = font(ui.ctx(), BODY_SIZE, Weight::Regular);
         let title_galley =
             ui.painter()
@@ -150,6 +150,21 @@ pub(crate) fn header_with_icon(
         }
         if ui.is_rect_visible(rect) {
             let painter = ui.painter();
+            let pressed = open.is_some() && response.is_pointer_button_down_on();
+            let hovered = open.is_some() && response.hovered();
+            if pressed {
+                painter.rect_filled(
+                    rect,
+                    control_sm_radius(),
+                    mix(palette.accent, palette.foreground, 0.05),
+                );
+            } else if hovered {
+                painter.rect_filled(
+                    rect,
+                    control_sm_radius(),
+                    palette.accent.gamma_multiply(0.55),
+                );
+            }
             if response.has_focus() {
                 crate::common::focus_ring(painter, rect.expand(2.0), control_radius(), &palette);
             }
@@ -182,7 +197,9 @@ pub(crate) fn header_with_icon(
             }
             if let Some(caret) = caret {
                 let square = Rect::from_center_size(pos2(x + 6.0 + 6.0, y), vec2(12.0, 12.0));
-                let color = if response.hovered() {
+                let color = if pressed {
+                    palette.foreground.gamma_multiply(0.75)
+                } else if hovered {
                     palette.foreground
                 } else {
                     palette.muted_foreground
@@ -266,13 +283,18 @@ pub(super) fn link_row(ui: &mut Ui, node: &ViewNode, parts: &RowParts, kit: &mut
         if let Some(state) = parts.state {
             let (icon, color) = mark(ui.ctx(), state, &palette);
             let square = Rect::from_center_size(pos2(left + 8.0, first_line), vec2(16.0, 16.0));
-            icons::paint(painter, icon, square, color, false);
+            if state == ActivityState::Running {
+                crate::common::paint_spinner(ui, square, color);
+            } else {
+                icons::paint(ui.painter(), icon, square, color, false);
+            }
             left += 26.0;
         }
+        let painter = ui.painter();
         if let Some(detail) = parts.detail {
             let galley = painter.layout_no_wrap(
                 detail.to_owned(),
-                font(ui.ctx(), BODY_SIZE - 1.0, Weight::Regular),
+                font(ui.ctx(), SUPPORTING_SIZE, Weight::Regular),
                 palette.muted_foreground,
             );
             let at = pos2(right - galley.size().x, first_line - galley.size().y / 2.0);
@@ -282,7 +304,7 @@ pub(super) fn link_row(ui: &mut Ui, node: &ViewNode, parts: &RowParts, kit: &mut
         if let Some(chip) = chip {
             let galley = painter.layout_no_wrap(
                 chip.to_owned(),
-                font(ui.ctx(), SUPPORTING_SIZE + 1.0, Weight::Medium),
+                font(ui.ctx(), SUPPORTING_SIZE, Weight::Medium),
                 palette.foreground,
             );
             let chip_rect = Rect::from_min_max(
@@ -306,7 +328,7 @@ pub(super) fn link_row(ui: &mut Ui, node: &ViewNode, parts: &RowParts, kit: &mut
         let room = (right - left).max(24.0);
         // A title too long for the row is cut between words, as run
         // titles are everywhere they show.
-        let title_font = font(ui.ctx(), BODY_SIZE + 1.0, Weight::Regular);
+        let title_font = font(ui.ctx(), BODY_SIZE, Weight::Regular);
         let fits = |text: &str| {
             painter
                 .layout_no_wrap(text.to_owned(), title_font.clone(), palette.foreground)

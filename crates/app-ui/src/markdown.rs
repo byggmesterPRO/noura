@@ -18,8 +18,9 @@ use comrak::{
     nodes::{AstNode, ListType, NodeValue},
 };
 use egui::{
-    Frame, RichText, Stroke, Ui,
+    CornerRadius, Frame, Margin, Rect, RichText, Shape, Stroke, Ui,
     cache::{ComputerMut, FrameCache},
+    pos2,
 };
 
 use crate::theme::{
@@ -260,23 +261,26 @@ impl Runs {
 }
 
 fn draw_blocks(ui: &mut Ui, blocks: &[Block], clicked: &mut Option<String>) {
-    for block in blocks {
-        draw_block(ui, block, clicked);
+    for (index, block) in blocks.iter().enumerate() {
+        draw_block(ui, block, index == 0, clicked);
     }
 }
 
-fn draw_block(ui: &mut Ui, block: &Block, clicked: &mut Option<String>) {
+fn draw_block(ui: &mut Ui, block: &Block, first: bool, clicked: &mut Option<String>) {
     let palette = Palette::of(ui.ctx());
     match block {
         Block::Heading(level, runs) => {
+            if !first {
+                ui.add_space(if *level == 1 { SPACE_12 } else { SPACE_8 });
+            }
             let size = match level {
                 1 => TITLE_SIZE + 6.0,
                 2 => TITLE_SIZE + 2.0,
                 _ => TITLE_SIZE,
             };
-            draw_runs(ui, runs, size, true, clicked);
+            draw_runs(ui, runs, size, true, false, clicked);
         }
-        Block::Paragraph(runs) => draw_runs(ui, runs, BODY_SIZE, false, clicked),
+        Block::Paragraph(runs) => draw_runs(ui, runs, BODY_SIZE, false, false, clicked),
         Block::Code(code) => {
             Frame::new()
                 .fill(palette.muted)
@@ -285,18 +289,41 @@ fn draw_block(ui: &mut Ui, block: &Block, clicked: &mut Option<String>) {
                 .inner_margin(margin(SPACE_8))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.label(RichText::new(code).monospace());
+                    egui::ScrollArea::horizontal()
+                        .id_salt(ui.next_auto_id())
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            ui.add(
+                                egui::Label::new(RichText::new(code).monospace())
+                                    .wrap_mode(egui::TextWrapMode::Extend),
+                            );
+                        });
                 });
         }
         Block::Quote(blocks) => {
-            Frame::new()
-                .stroke(Stroke::new(HAIRLINE, palette.border))
-                .corner_radius(control_sm_radius())
-                .inner_margin(margin_xy(SPACE_12, SPACE_4))
+            let inner = Frame::new()
+                .inner_margin(Margin {
+                    left: SPACE_12 as i8,
+                    right: SPACE_8 as i8,
+                    top: SPACE_4 as i8,
+                    bottom: SPACE_4 as i8,
+                })
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     draw_blocks(ui, blocks, clicked);
                 });
+            let bar = Rect::from_min_max(
+                pos2(inner.response.rect.left(), inner.response.rect.top()),
+                pos2(
+                    inner.response.rect.left() + 3.0,
+                    inner.response.rect.bottom(),
+                ),
+            );
+            ui.painter().rect_filled(
+                bar,
+                CornerRadius::same(2),
+                palette.muted_foreground.gamma_multiply(0.45),
+            );
         }
         Block::List { start, items } => {
             for (index, item) in items.iter().enumerate() {
@@ -313,15 +340,45 @@ fn draw_block(ui: &mut Ui, block: &Block, clicked: &mut Option<String>) {
         Block::Rule => {
             ui.separator();
         }
-        Block::Table(rows) => draw_table(ui, rows, &palette),
+        Block::Table(rows) => draw_table(ui, rows, &palette, clicked),
     }
     ui.add_space(SPACE_4);
 }
 
-/// A table in a box as wide as its cells, its header row in the semibold
-/// weight. A table wider than the room scrolls sideways.
-fn draw_table(ui: &mut Ui, rows: &[Vec<Vec<Run>>], palette: &Palette) {
-    let semibold = crate::theme::font(ui.ctx(), BODY_SIZE, crate::theme::Weight::Semibold);
+/// Trim leading whitespace from the first run and trailing whitespace from
+/// the last run of a table cell while preserving inline formatting.
+fn trim_cell(cell: &[Run]) -> Vec<Run> {
+    let mut trimmed: Vec<Run> = cell.to_vec();
+    while let Some(first) = trimmed.first_mut() {
+        let stripped = first.text.trim_start();
+        if stripped.is_empty() {
+            trimmed.remove(0);
+        } else {
+            first.text = stripped.to_owned();
+            break;
+        }
+    }
+    while let Some(last) = trimmed.last_mut() {
+        let stripped = last.text.trim_end();
+        if stripped.is_empty() {
+            trimmed.pop();
+        } else {
+            last.text = stripped.to_owned();
+            break;
+        }
+    }
+    trimmed
+}
+
+/// A table in a rounded card with a tinted header row, hairline row dividers,
+/// and inline formatting preserved inside each cell. A table wider than the
+/// available room scrolls sideways.
+fn draw_table(
+    ui: &mut Ui,
+    rows: &[Vec<Vec<Run>>],
+    palette: &Palette,
+    clicked: &mut Option<String>,
+) {
     Frame::new()
         .fill(palette.surface)
         .stroke(Stroke::new(HAIRLINE, palette.border))
@@ -332,30 +389,56 @@ fn draw_table(ui: &mut Ui, rows: &[Vec<Vec<Run>>], palette: &Palette) {
                 .id_salt(ui.next_auto_id())
                 .auto_shrink([true, true])
                 .show(ui, |ui| {
-                    egui::Grid::new(ui.next_auto_id())
+                    let header_bg = ui.painter().add(Shape::Noop);
+                    let mut row_bounds = Vec::with_capacity(rows.len());
+                    let grid = egui::Grid::new(ui.next_auto_id())
                         .spacing(egui::vec2(SPACE_24, SPACE_8))
                         .show(ui, |ui| {
                             for (index, row) in rows.iter().enumerate() {
+                                let top = ui.cursor().top();
                                 for cell in row {
-                                    let text: String =
-                                        cell.iter().map(|run| run.text.as_str()).collect();
-                                    let mut text = RichText::new(text.trim()).size(BODY_SIZE);
-                                    if index == 0 {
-                                        text = text.font(semibold.clone()).strong();
-                                    } else if !cell.is_empty() && cell.iter().all(|run| run.code) {
-                                        text = text.monospace();
-                                    }
-                                    ui.label(text);
+                                    let runs = trim_cell(cell);
+                                    draw_runs(ui, &runs, BODY_SIZE, index == 0, true, clicked);
                                 }
                                 ui.end_row();
+                                row_bounds.push((top, ui.cursor().top()));
                             }
                         });
+                    let x_range = grid.response.rect.x_range().expand(SPACE_4);
+                    if let Some(&(top, bottom)) = row_bounds.first() {
+                        let header_rect = Rect::from_min_max(
+                            pos2(
+                                x_range.min,
+                                (top - SPACE_4).max(grid.response.rect.top() - SPACE_4),
+                            ),
+                            pos2(x_range.max, bottom - SPACE_4),
+                        );
+                        ui.painter().set(
+                            header_bg,
+                            Shape::rect_filled(header_rect, control_sm_radius(), palette.muted),
+                        );
+                    }
+                    for &(_, bottom) in row_bounds.iter().take(row_bounds.len().saturating_sub(1)) {
+                        ui.painter().hline(
+                            x_range,
+                            bottom - SPACE_4,
+                            Stroke::new(HAIRLINE, palette.border),
+                        );
+                    }
                 });
         });
 }
 
-fn draw_runs(ui: &mut Ui, runs: &[Run], size: f32, heading: bool, clicked: &mut Option<String>) {
-    ui.horizontal_wrapped(|ui| {
+fn draw_runs(
+    ui: &mut Ui,
+    runs: &[Run],
+    size: f32,
+    heading: bool,
+    single_line: bool,
+    clicked: &mut Option<String>,
+) {
+    let palette = Palette::of(ui.ctx());
+    let draw = |ui: &mut Ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         for run in runs {
             let mut text = RichText::new(&run.text).size(size);
@@ -370,9 +453,6 @@ fn draw_runs(ui: &mut Ui, runs: &[Run], size: f32, heading: bool, clicked: &mut 
             if heading && !run.code {
                 text = text.extra_letter_spacing(tracking(size));
             }
-            if run.strong || heading {
-                text = text.strong();
-            }
             if run.emphasis {
                 // The drawn italic, where the font has one at this weight;
                 // bold italic slants the semibold.
@@ -384,7 +464,7 @@ fn draw_runs(ui: &mut Ui, runs: &[Run], size: f32, heading: bool, clicked: &mut 
                 }
             }
             if run.code {
-                text = text.monospace();
+                text = text.monospace().background_color(palette.muted);
             }
             if run.strike {
                 text = text.strikethrough();
@@ -400,7 +480,12 @@ fn draw_runs(ui: &mut Ui, runs: &[Run], size: f32, heading: bool, clicked: &mut 
                 }
             }
         }
-    });
+    };
+    if single_line {
+        ui.horizontal(draw);
+    } else {
+        ui.horizontal_wrapped(draw);
+    }
 }
 
 #[cfg(test)]

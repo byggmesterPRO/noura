@@ -635,7 +635,7 @@ fn add_stays_disabled_until_you_type_a_name_and_the_field_clears_after_adding() 
 
 /// The items of the open menu labeled `label`.
 fn menu_items(harness: &Ui, label: &str) -> Vec<String> {
-    labels(harness.get_by_label(label).get_all_by_role(Role::Button))
+    labels(harness.get_by_label(label).get_all_by_role(Role::MenuItem))
 }
 
 #[test]
@@ -751,7 +751,7 @@ fn rename_shows_the_name_in_a_field_in_the_row_and_enter_saves_it() {
     settle(&mut harness);
     harness
         .get_by_label("Actions for Water the beds")
-        .get_by_role_and_label(Role::Button, "Rename\u{2026}")
+        .get_by_role_and_label(Role::MenuItem, "Rename\u{2026}")
         .click();
 
     wait_until(&mut harness, |harness| {

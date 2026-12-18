@@ -30,7 +30,7 @@ use egui::{
 use super::{Kit, boxed};
 use crate::common::{self, NodeBounds, mix, primary_button};
 use crate::theme::{
-    BODY_SIZE, HAIRLINE, Palette, ROW_HEIGHT, SPACE_4, SPACE_12, Weight, font, margin_xy,
+    BODY_SIZE, HAIRLINE, Palette, ROW_HEIGHT, SPACE_4, SPACE_8, SPACE_12, Weight, font, margin_xy,
     popover_frame, spacing,
 };
 
@@ -220,7 +220,7 @@ pub(super) fn chip(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         node,
         kit,
         egui::RectAlign::TOP_START,
-        common::Variant::Secondary,
+        common::Variant::Ghost,
     );
 }
 
@@ -302,11 +302,16 @@ fn picker_at(
         node.set_has_popup(egui::accesskit::HasPopup::Listbox);
     });
     let mut picked = None;
+    let popup_id = id.with("popup");
+    kit.popup_open |= egui::Popup::is_id_open(ui.ctx(), popup_id);
+    let mut shown_popup = false;
     egui::Popup::menu(&trigger)
+        .id(popup_id)
         .frame(popover_frame(ui.ctx()))
         .align(align)
         .gap(SPACE_4)
         .show(|ui| {
+            shown_popup = true;
             ui.set_min_width(200.0);
             ui.spacing_mut().item_spacing.y = 0.0;
             for choice in choices {
@@ -317,6 +322,7 @@ fn picker_at(
                 }
             }
         });
+    kit.popup_open |= shown_popup;
     if let Some(picked) = picked
         && draft.shown != InputValue::Choice(Some(picked.clone()))
     {
@@ -480,6 +486,7 @@ pub(super) fn input(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                 let time_label = format!("{label}, time");
                 if let Some(time) = super::edit::time_control(
                     ui,
+                    kit,
                     id.with("time"),
                     &time_label,
                     "Choose time",
@@ -520,6 +527,28 @@ struct NameDraft {
 /// A name field: it takes the keyboard each time it appears, and leaving
 /// it sends the name it holds, or cancels on Escape or with no new name.
 pub(super) fn name_field(ui: &mut Ui, node: &ViewNode, label: &str, value: &str, kit: &mut Kit) {
+    name_field_layout(ui, node, label, value, kit, false);
+}
+
+/// A name field inside a 28 px list row, sized to fit without overflowing.
+pub(super) fn name_field_in_row(
+    ui: &mut Ui,
+    node: &ViewNode,
+    label: &str,
+    value: &str,
+    kit: &mut Kit,
+) {
+    name_field_layout(ui, node, label, value, kit, true);
+}
+
+fn name_field_layout(
+    ui: &mut Ui,
+    node: &ViewNode,
+    label: &str,
+    value: &str,
+    kit: &mut Kit,
+    compact: bool,
+) {
     let id = kit.id(&node.id);
     let pass = ui.ctx().cumulative_pass_nr();
     let held = ui
@@ -533,21 +562,35 @@ pub(super) fn name_field(ui: &mut Ui, node: &ViewNode, label: &str, value: &str,
         pass,
     });
     draft.pass = pass;
-    ui.add_space(SPACE_4);
+    if !compact {
+        ui.add_space(SPACE_4);
+    }
     let field_id = id.with("name");
     if appeared {
         // The cursor and the undo history of a field that went away, such
         // as one holding a name you cancelled, don't carry over.
         ui.data_mut(|data| data.remove::<TextEditState>(field_id));
     }
-    let response = ui
-        .add(
-            TextEdit::singleline(&mut draft.text)
-                .id(field_id)
-                .hint_text(label)
-                .desired_width(f32::INFINITY),
-        )
-        .accessible_name(label);
+    let edit = if compact {
+        TextEdit::singleline(&mut draft.text)
+            .id(field_id)
+            .hint_text(label)
+            .margin(margin_xy(SPACE_8, SPACE_4))
+            .desired_width(f32::INFINITY)
+    } else {
+        TextEdit::singleline(&mut draft.text)
+            .id(field_id)
+            .hint_text(label)
+            .desired_width(f32::INFINITY)
+    };
+    let response = if compact {
+        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.add(edit).accessible_name(label)
+        })
+        .inner
+    } else {
+        ui.add(edit).accessible_name(label)
+    };
     if appeared {
         response.request_focus();
     }
@@ -657,14 +700,14 @@ fn radio(ui: &mut Ui, chosen: bool, label: &str) -> egui::Response {
         }
         if chosen {
             let fill = if pressed {
-                mix(palette.brand, palette.foreground, 0.12)
+                mix(palette.brand, Color32::BLACK, 0.16)
             } else if hovered {
                 mix(palette.brand, Color32::WHITE, 0.12)
             } else {
                 palette.brand
             };
             painter.circle_filled(center, side / 2.0, fill);
-            painter.circle_filled(center, 3.0, palette.primary_foreground);
+            painter.circle_filled(center, 3.0, crate::theme::contrast_ink(fill));
         } else {
             let fill = if pressed {
                 palette.control_hover

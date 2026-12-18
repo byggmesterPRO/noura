@@ -4,7 +4,7 @@
 
 use app_core::{PluginEvent, ViewKind, ViewNode};
 use egui::{
-    Align, Button, Event, Key, Layout, Modifiers, Popup, PopupKind, Pos2, Response, Stroke, Ui,
+    Align, Event, Key, Layout, Modifiers, Popup, PopupKind, Pos2, Response, Stroke, Ui,
     accesskit::HasPopup,
 };
 
@@ -55,9 +55,7 @@ pub(super) fn show(
         for item in &menu.children {
             match &item.kind {
                 ViewKind::MenuItem { label, enabled } => {
-                    let response = ui
-                        .add_enabled(*enabled, Button::new(label))
-                        .accessible_name(label);
+                    let response = crate::common::menu_item(ui, None, label, None, false, *enabled);
                     if first && *enabled && *focus_first {
                         response.request_focus();
                         *focus_first = false;
@@ -262,14 +260,17 @@ fn quiet_link(ui: &mut Ui, label: &str) -> Response {
     let (rect, response) = ui.allocate_exact_size(galley.size(), egui::Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::accesskit::Role::Button, true, label));
     if ui.is_rect_visible(rect) {
+        let pressed = response.is_pointer_button_down_on();
         let hovered = response.hovered();
-        let color = if hovered {
+        let color = if pressed {
+            palette.foreground.gamma_multiply(0.75)
+        } else if hovered {
             palette.foreground
         } else {
             palette.muted_foreground
         };
         ui.painter().galley(rect.min, galley, color);
-        if hovered {
+        if hovered || pressed {
             ui.painter()
                 .hline(rect.x_range(), rect.bottom(), Stroke::new(HAIRLINE, color));
         }

@@ -235,7 +235,6 @@ fn first_chosen(parts: &Parts) -> usize {
 /// and cuts a long label short to fit its row.
 fn trigger(ui: &mut Ui, text: &str) -> Response {
     let palette = Palette::of(ui.ctx());
-    let dark = ui.visuals().dark_mode;
     let (pad, caret, gap) = (12.0, 12.0, 6.0);
     let room = (ui.available_width() - pad * 2.0 - caret - gap).max(24.0);
     let galley = line(ui, text, font(ui.ctx(), BODY_SIZE, Weight::Medium), room);
@@ -248,15 +247,10 @@ fn trigger(ui: &mut Ui, text: &str) -> Response {
             common::focus_ring(painter, rect, control_sm_radius(), &palette);
         }
         if response.hovered() || response.is_pointer_button_down_on() {
-            let base = if dark {
-                palette.muted.gamma_multiply(0.5)
-            } else {
-                palette.muted
-            };
             let fill = if response.is_pointer_button_down_on() {
-                mix(base, palette.foreground, 0.04)
+                mix(palette.accent, palette.foreground, 0.05)
             } else {
-                base
+                palette.accent
             };
             painter.rect_filled(rect, control_sm_radius(), fill);
         }
@@ -567,7 +561,7 @@ fn option_row(ui: &mut Ui, picker: Id, row: &Row, at: (usize, usize)) -> Respons
         ui.painter().rect_filled(
             rect,
             control_radius(),
-            mix(palette.accent, palette.foreground, 0.04),
+            mix(palette.accent, palette.foreground, 0.05),
         );
     } else if row.highlighted {
         ui.painter()
