@@ -9,10 +9,23 @@ pub(super) struct Glyph {
     pub solid: &'static [&'static str],
 }
 
-// Geometric circle ring for the orb icon; filled solid when active.
+// Geometric circle for waiting indicators; filled solid when active.
 pub(super) const CIRCLE: Glyph = Glyph {
     outline: &[r#"<circle cx="12" cy="12" r="9"/>"#],
     solid: &[r#"<circle cx="12" cy="12" r="9"/>"#],
+};
+
+// Custom Specular Orb icon for AI / Orbs (outline with curved highlight and
+// glint dot; solid sphere with curved highlight carved out via evenodd).
+pub(super) const ORB: Glyph = Glyph {
+    outline: &[
+        r#"<circle cx="12" cy="12" r="9"/>"#,
+        r#"<path d="M7.5 10.7a5.1 5.1 0 0 1 3.2-3.2"/>"#,
+        r#"<circle cx="12.9" cy="6.95" r="0.35" fill="white" stroke="none"/>"#,
+    ],
+    solid: &[
+        r#"<path fill-rule="evenodd" clip-rule="evenodd" d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm-5.15 8.15a5.35 5.35 0 0 1 4.3-4.3.78.78 0 0 1 .28 1.54 3.8 3.8 0 0 0-3.04 3.04.78.78 0 0 1-1.54-.28Z"/>"#,
+    ],
 };
 
 pub(super) const DOCUMENT_DUPLICATE: Glyph = Glyph {

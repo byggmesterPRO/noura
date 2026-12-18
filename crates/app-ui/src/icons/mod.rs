@@ -55,8 +55,8 @@ icons! {
     FILES => DOCUMENT_DUPLICATE;
     TASKS => CLIPBOARD_DOCUMENT_CHECK;
     CALENDAR => CALENDAR;
-    // An orb: a ring, filled solid while its page shows.
-    AI => CIRCLE, true;
+    // Noura's custom Specular Orb icon.
+    AI => ORB;
     PROJECTS => VIEW_COLUMNS;
     SEARCH => MAGNIFYING_GLASS;
     SETTINGS => COG_6_TOOTH;
