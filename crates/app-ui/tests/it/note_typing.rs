@@ -186,7 +186,9 @@ fn toolbar_buttons_and_checklists_reach_the_file() {
     let (mut harness, path) = opened(app_data.path(), &parent.path().join("Garden"), "");
 
     type_text(&mut harness, "buy milk");
-    harness.get_by_label("Checklist (Ctrl+Shift+9)").click();
+    harness
+        .get_by_role_and_label(Role::Button, "Checklist")
+        .click();
     harness.run_steps(3);
     assert_eq!(session_text(&harness), "- [ ] buy milk");
 
@@ -211,7 +213,7 @@ fn toolbar_buttons_and_checklists_reach_the_file() {
     assert_eq!(session_text(&harness), "- [x] buy milk\n- [x] eggs");
     expect_saved(&mut harness, &path, "- [x] buy milk\n- [x] eggs");
 
-    harness.get_by_label("Undo (Ctrl+Z)").click();
+    harness.get_by_role_and_label(Role::Button, "Undo").click();
     harness.run_steps(3);
     assert_eq!(session_text(&harness), "- [ ] buy milk\n- [x] eggs");
     expect_saved(&mut harness, &path, "- [ ] buy milk\n- [x] eggs");

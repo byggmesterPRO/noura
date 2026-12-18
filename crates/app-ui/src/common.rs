@@ -1134,10 +1134,6 @@ pub(crate) fn status_callout(ctx: &egui::Context, destructive: bool) -> Frame {
 
 /// Paint a rotating circular arc spinner inside `rect`, holding a static arc
 /// when reduced motion is enabled and requesting repaints only while animating.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "shared helper for screen loading states")
-)]
 pub(crate) fn paint_spinner(ui: &mut Ui, rect: Rect, color: Color32) {
     if !ui.is_rect_visible(rect) {
         return;

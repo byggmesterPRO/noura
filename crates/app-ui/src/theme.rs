@@ -602,14 +602,33 @@ pub fn italic_font(ctx: &egui::Context, size: f32) -> (FontId, bool) {
     }
 }
 
+fn editor_theme(dark_mode: bool, palette: Palette) -> editor_egui::EditorTheme {
+    editor_egui::EditorTheme {
+        dark_mode,
+        background: palette.background,
+        foreground: palette.foreground,
+        muted_foreground: palette.muted_foreground,
+        muted: palette.muted,
+        popover: palette.popover,
+        border: palette.border,
+        brand: palette.brand,
+        brand_soft: palette.brand_soft,
+        destructive: palette.destructive,
+    }
+}
+
 /// Install the interface font, the light and dark styles, and follow the
 /// system appearance
 /// until the app applies this device's choice. egui's own zoom keys stay
 /// off: zoom steps through `app-core`'s levels instead.
 pub fn install(ctx: &egui::Context) {
+    let light = Palette::light();
+    let dark = Palette::dark();
     ctx.set_fonts(crate::fonts::definitions());
-    ctx.set_style_of(Theme::Light, style(Palette::light(), Visuals::light()));
-    ctx.set_style_of(Theme::Dark, style(Palette::dark(), Visuals::dark()));
+    ctx.set_style_of(Theme::Light, style(light, Visuals::light()));
+    ctx.set_style_of(Theme::Dark, style(dark, Visuals::dark()));
+    editor_egui::set_theme(ctx, editor_theme(false, light));
+    editor_egui::set_theme(ctx, editor_theme(true, dark));
     ctx.replace_widget_theme::<TextEditStyle>(Fields);
     ctx.options_mut(|options| {
         options.theme_preference = ThemePreference::System;
