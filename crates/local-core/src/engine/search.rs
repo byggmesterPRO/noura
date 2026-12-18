@@ -96,4 +96,13 @@ impl WorkspaceEngine {
             .map_err(|_| lock_error("recent_notes"))?
             .recent_notes(limit)
     }
+
+    /// Path, modification time and bounded body excerpt of the `limit`
+    /// notes whose files changed last, newest first.
+    pub fn recent_note_summaries(&self, limit: usize) -> Result<Vec<crate::RecentNoteSummary>> {
+        self.index
+            .lock()
+            .map_err(|_| lock_error("recent_note_summaries"))?
+            .recent_note_summaries(limit)
+    }
 }

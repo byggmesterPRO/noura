@@ -184,7 +184,7 @@ fn the_inbox_is_in_the_rail_whatever_plugins_are_on_and_has_no_switch_to_turn_it
 
         assert_eq!(rail(&harness), expected);
         open_inbox(&mut harness);
-        assert_eq!(headings(&harness), ["Recent"]);
+        assert_eq!(headings(&harness), ["Files"]);
         let switches = settings_switches(&mut harness);
         assert!(
             !switches.iter().any(|label| label.contains("Inbox")),
@@ -209,7 +209,7 @@ fn the_inbox_shows_needs_attention_and_recent_without_greeting_or_plugin_section
 
     open_inbox(&mut harness);
 
-    assert_eq!(headings(&harness), ["Needs attention", "Recent"]);
+    assert_eq!(headings(&harness), ["Files", "Needs attention", "Today"]);
     assert!(
         document(&harness)
             .query_by_label("Water the plants")
@@ -219,10 +219,10 @@ fn the_inbox_shows_needs_attention_and_recent_without_greeting_or_plugin_section
 
     system.set_hour(4);
     harness.run();
-    assert_eq!(headings(&harness), ["Needs attention", "Recent"]);
+    assert_eq!(headings(&harness), ["Files", "Needs attention", "Today"]);
     system.set_hour(20);
     harness.run();
-    assert_eq!(headings(&harness), ["Needs attention", "Recent"]);
+    assert_eq!(headings(&harness), ["Files", "Needs attention", "Today"]);
 }
 
 #[test]
@@ -236,7 +236,7 @@ fn recent_opens_a_note_on_click_or_enter_as_the_file_tree_does() {
         |_| {},
     );
     open_inbox(&mut harness);
-    assert_eq!(headings(&harness), ["Recent"]);
+    assert_eq!(headings(&harness), ["Files", "Today"]);
 
     document(&harness)
         .get_by_role_and_label(Role::Link, "Apples")
@@ -332,8 +332,138 @@ fn an_empty_workspace_says_it_has_no_notes_yet() {
 
     open_inbox(&mut harness);
 
-    assert_eq!(headings(&harness), ["Recent"]);
+    assert_eq!(headings(&harness), ["Files"]);
     assert!(document(&harness).query_by_label("No notes yet.").is_some());
+    assert!(
+        document(&harness)
+            .query_by_label("Create a note to get started.")
+            .is_some()
+    );
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+}
+
+#[test]
+fn files_page_header_new_note_button_creates_and_opens_a_note() {
+    let Opened {
+        mut harness,
+        _folders,
+        ..
+    } = opened(&[], |_| {});
+
+    open_inbox(&mut harness);
+    assert_eq!(headings(&harness), ["Files"]);
+    let doc = document(&harness);
+    let new_note = doc.get_by_role_and_label(Role::Button, "New note");
+    // Top margin (12 px) + centered 28 px button inside 36 px header row (4 px).
+    assert_eq!(new_note.rect().top(), doc.rect().top() + 16.0);
+    assert_eq!(new_note.rect().height(), 28.0);
+    new_note.click();
+    harness.run();
+
+    assert_eq!(tabs(&harness), ["Files (preview)", "Untitled"]);
+    assert_eq!(selected_tab(&harness).as_deref(), Some("Untitled"));
+}
+
+#[test]
+fn gallery_groups_recent_notes_by_time_bucket() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let folder = parent.path().join("Garden");
+    create_workspace(app_data.path(), &folder);
+
+    let touch = |relative: &str, text: &str, rfc3339: &str| {
+        write(&folder, relative, text);
+        let ts: jiff::Timestamp = rfc3339.parse().unwrap();
+        let moment = std::time::SystemTime::UNIX_EPOCH
+            + std::time::Duration::from_secs(u64::try_from(ts.as_second()).unwrap());
+        std::fs::File::options()
+            .write(true)
+            .open(folder.join(relative))
+            .unwrap()
+            .set_modified(moment)
+            .unwrap();
+    };
+    touch(
+        "Evening.md",
+        "Wrap up notes for the day.\n",
+        "2026-12-18T17:15:00Z",
+    );
+    touch(
+        "Morning.md",
+        "# Morning\n\nFresh coffee and **notes**.\n",
+        "2026-12-18T16:30:00Z",
+    );
+    touch(
+        "Daily/Recap.md",
+        "Yesterday recap.\n",
+        "2026-12-17T16:00:00Z",
+    );
+    touch(
+        "Work/Q4/Sprint.md",
+        "- Shipped gallery\n",
+        "2026-12-14T16:00:00Z",
+    );
+    touch("Checkin.md", "Monthly review.\n", "2026-12-01T16:00:00Z");
+    touch(
+        "Archive/Autumn.md",
+        "October journal.\n",
+        "2026-10-12T16:00:00Z",
+    );
+    touch(
+        "Archive/Old.md",
+        "From last year.\n",
+        "2025-08-03T16:00:00Z",
+    );
+
+    let system = FakeSystem::new(Platform::current());
+    system.set_now("2026-12-18T18:00:00Z");
+    let mut harness = harness_on(app_data.path(), FakePicker::default(), system, |_| {});
+    settle(&mut harness);
+    open_inbox(&mut harness);
+
+    assert_eq!(
+        headings(&harness),
+        [
+            "Files",
+            "Today",
+            "Yesterday",
+            "Previous 7 Days",
+            "Previous 30 Days",
+            "October",
+            "2025",
+        ]
+    );
+    assert_eq!(
+        links(&harness),
+        [
+            "Evening", "Morning", "Recap", "Sprint", "Checkin", "Autumn", "Old"
+        ]
+    );
+    // Two cards in Today lay out side by side in the multi-column grid.
+    let evening_rect = document(&harness)
+        .get_by_role_and_label(Role::Link, "Evening")
+        .rect();
+    let morning_rect = document(&harness)
+        .get_by_role_and_label(Role::Link, "Morning")
+        .rect();
+    assert_eq!(evening_rect.top(), morning_rect.top());
+    assert!(evening_rect.right() < morning_rect.left());
+    assert_eq!(
+        document(&harness)
+            .get_by_role_and_label(Role::Link, "Sprint")
+            .accesskit_node()
+            .description()
+            .as_deref(),
+        Some("Work/Q4/Sprint.md")
+    );
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+
+    document(&harness)
+        .get_by_role_and_label(Role::Link, "Recap")
+        .click();
+    harness.run();
+    assert_eq!(tabs(&harness), ["Recap (preview)"]);
+    assert_eq!(note_text(&harness), "Yesterday recap.\n");
 }
 
 #[test]
@@ -361,7 +491,7 @@ fn plugin_inbox_sections_do_not_render_on_the_files_home_page() {
 
     open_inbox(&mut harness);
 
-    assert_eq!(headings(&harness), ["Recent"]);
+    assert_eq!(headings(&harness), ["Files", "Today"]);
     assert!(
         document(&harness)
             .query_by_role_and_label(Role::Alert, "Tasks stopped responding.")
@@ -479,7 +609,7 @@ fn waiting_for_you_shows_each_question_with_its_choices_above_needs_attention() 
 
     assert_eq!(
         headings(&harness),
-        ["Waiting for you", "Needs attention", "Recent"]
+        ["Files", "Waiting for you", "Needs attention", "Today"]
     );
     let list = document(&harness).get_by_role_and_label(Role::List, "Waiting for you");
     let item = list.get_by_role_and_label(Role::Group, "Which month?, Noura");

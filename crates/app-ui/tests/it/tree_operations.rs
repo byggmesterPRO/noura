@@ -66,6 +66,24 @@ fn click(harness: &mut Ui, label: &str) {
     harness.run();
 }
 
+/// Click a button in the sidebar tree header (to the left of the Document
+/// region, so a matching action in the Files page header doesn't collide).
+fn click_header(harness: &mut Ui, label: &str) {
+    let doc_left = harness
+        .get_by_role_and_label(Role::Region, "Document")
+        .rect()
+        .left();
+    harness
+        .get_all_by_role(Role::Button)
+        .find(|node| {
+            node.accesskit_node().label().as_deref() == Some(label)
+                && node.rect().right() <= doc_left
+        })
+        .unwrap_or_else(|| panic!("no sidebar header button labeled {label}"))
+        .click();
+    harness.run();
+}
+
 /// Whether the tree shows no field for renaming a row.
 fn no_rename_field(harness: &Ui) -> bool {
     harness.query_all_by_role(Role::TextInput).all(|field| {
@@ -91,7 +109,7 @@ fn the_header_creates_a_note_that_opens_and_a_folder_you_name_in_place() {
     let folder = parent.path().join("Garden");
     let mut harness = opened(app_data.path(), &folder);
 
-    click(&mut harness, "New note");
+    click_header(&mut harness, "New note");
 
     assert!(folder.join("Untitled.md").is_file());
     assert_eq!(rows(&harness), ["Docs", "Readme", "Todo", "Untitled"]);
@@ -139,7 +157,7 @@ fn a_new_or_renamed_row_stays_current_once_the_files_are_listed_again() {
             .and_then(|node| node.accesskit_node().label())
     };
 
-    click(&mut harness, "New note");
+    click_header(&mut harness, "New note");
     assert_eq!(selected(&harness), ["Untitled"]);
     settle(&mut harness);
     assert_eq!(rows(&harness), ["Docs", "Readme", "Todo", "Untitled"]);

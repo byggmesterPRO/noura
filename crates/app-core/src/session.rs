@@ -145,7 +145,7 @@ struct State {
     /// The open workspace's problems in that listing.
     problems: Vec<Problem>,
     /// The notes changed last in that listing, newest first.
-    recent: Vec<String>,
+    recent: Vec<crate::inbox::RecentEntry>,
     /// The engine's change counts when that listing was made. An older
     /// listing never replaces it.
     counts: ChangeCounts,
@@ -215,7 +215,7 @@ pub(crate) struct Listing {
     pub(crate) version: u64,
     pub(crate) tree: FileTree,
     pub(crate) problems: Vec<Problem>,
-    pub(crate) recent: Vec<String>,
+    pub(crate) recent: Vec<crate::inbox::RecentEntry>,
     /// The engine's change counts when the listing was made.
     pub(crate) counts: ChangeCounts,
     /// What moved since the window's listing, in order.
@@ -227,7 +227,7 @@ pub(crate) struct Current {
     pub(crate) listing: u64,
     pub(crate) tree: Option<FileTree>,
     pub(crate) problems: Vec<Problem>,
-    pub(crate) recent: Vec<String>,
+    pub(crate) recent: Vec<crate::inbox::RecentEntry>,
     pub(crate) rail: u64,
     pub(crate) recents: u64,
 }

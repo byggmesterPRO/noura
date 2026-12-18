@@ -231,6 +231,7 @@ fn enter_in_a_new_note_s_name_moves_to_its_text_at_once() {
     settle(&mut harness);
 
     harness
+        .get_by_role_and_label(Role::Region, "Document")
         .get_by_role_and_label(Role::Button, "New note")
         .click();
     harness.run_steps(4);

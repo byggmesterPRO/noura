@@ -142,7 +142,10 @@ pub use files::{
     DropSpot, EntryKind, FileTree, OpenedFile, SPRING_OPEN_DELAY, TYPE_AHEAD_TIMEOUT, TreeAction,
     TreeKey, TreeRow,
 };
-pub use inbox::{Attention, FileLink, Inbox, InboxSection, LinkAction, RECENT_NOTES, RecentNote};
+pub use inbox::{
+    Attention, FileLink, GALLERY_NOTES, Inbox, InboxSection, LinkAction, RECENT_NOTES, RecentGroup,
+    RecentNote, TimeBucket, extract_preview,
+};
 pub use items::{Item, NoteChanges};
 pub use keys::{Key, KeyPress, Shortcut};
 pub use layers::Layer;

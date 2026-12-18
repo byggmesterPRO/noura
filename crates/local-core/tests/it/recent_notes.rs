@@ -143,6 +143,50 @@ fn the_list_follows_the_files_through_moves_a_stale_index_and_rebuilds() {
     assert_eq!(engine.recent_notes(5).unwrap(), expected);
 }
 
+#[test]
+fn recent_note_summaries_include_mtime_and_bounded_body_for_managed_and_unmanaged_notes() {
+    let (workspace, _app_data, engine) = engine();
+    let root = workspace.path();
+    let long_body = format!("# Long\n\n{}", "word ".repeat(1_000));
+    write(root, "plain.md", b"# Plain\n\nHello **world**.\n", 0);
+    write(
+        root,
+        "Notes/managed.md",
+        &note("01k00000000000000000000001"),
+        10,
+    );
+    write(
+        root,
+        "unmanaged-fm.md",
+        b"---\ntags: [garden]\n---\n\nSpring planting.\n",
+        20,
+    );
+    write(root, "long.md", long_body.as_bytes(), 30);
+    write(root, "Tasks/ship.md", TASK, 40);
+    engine.reconcile().unwrap();
+
+    let summaries = engine.recent_note_summaries(10).unwrap();
+    let paths: Vec<&str> = summaries
+        .iter()
+        .map(|item| item.relative_path.as_str())
+        .collect();
+    assert_eq!(
+        paths,
+        ["long.md", "unmanaged-fm.md", "Notes/managed.md", "plain.md"]
+    );
+    assert!(summaries[0].mtime_ns > summaries[1].mtime_ns);
+    assert!(summaries[1].mtime_ns > summaries[2].mtime_ns);
+    assert!(summaries[2].mtime_ns > summaries[3].mtime_ns);
+    assert_eq!(summaries[0].body_excerpt.chars().count(), 2048);
+    assert_eq!(summaries[1].body_excerpt.trim(), "Spring planting.");
+    assert_eq!(summaries[2].body_excerpt.trim(), "A note.");
+    assert_eq!(
+        summaries[3].body_excerpt.trim(),
+        "# Plain\n\nHello **world**."
+    );
+    assert!(engine.recent_note_summaries(0).unwrap().is_empty());
+}
+
 /// Every file called `name` under `root`.
 fn files_named(root: &Path, name: &str) -> Vec<std::path::PathBuf> {
     let mut found = Vec::new();

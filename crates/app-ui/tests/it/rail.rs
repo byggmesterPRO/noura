@@ -245,7 +245,7 @@ fn files_opens_its_own_tab_as_the_other_pages_do() {
     assert_eq!(selected(&harness).as_deref(), Some("Files (preview)"));
     assert_eq!(current(&harness).as_deref(), Some("Files"));
     let doc = harness.get_by_role_and_label(Role::Region, "Document");
-    doc.get_by_role_and_label(Role::Heading, "Recent");
+    doc.get_by_role_and_label(Role::Heading, "Files");
     let mut rows: Vec<_> = doc
         .get_all_by_role(Role::Link)
         .filter_map(|row| row.accesskit_node().label())

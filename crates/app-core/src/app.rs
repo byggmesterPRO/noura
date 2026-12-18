@@ -378,8 +378,8 @@ pub struct App {
     /// The open workspace's problems, such as files that share an ID, as
     /// this window shows them.
     problems: Vec<Problem>,
-    /// The paths of the notes changed last, newest first.
-    recent: Vec<String>,
+    /// The notes changed last, newest first.
+    recent: Vec<crate::inbox::RecentEntry>,
     /// The Inbox sections tests add, beside the running plugins'.
     #[cfg(feature = "test-hooks")]
     test_inbox_sections: Vec<crate::plugins::PluginSection>,

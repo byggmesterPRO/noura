@@ -802,12 +802,16 @@ fn content(state: &mut NouraUi, ui: &mut Ui) {
                 window: state.window,
                 frame: &frame,
             };
+            let inbox_margin = Margin {
+                top: crate::theme::SPACE_12 as i8,
+                ..margin(SPACE_24)
+            };
             ScrollArea::vertical()
                 .id_salt("empty-inbox")
                 .auto_shrink(false)
                 .show(ui, |ui| {
                     Frame::new()
-                        .inner_margin(margin(SPACE_24))
+                        .inner_margin(inbox_margin)
                         .show(ui, |ui| inbox::show(ui, &mut state.app, pass));
                 });
             return;
@@ -859,12 +863,13 @@ pub(crate) fn render_tab_content(
         *shown_slot = Some(id);
         scroll = scroll.scroll_offset(vec2(place.scroll[0], place.scroll[1]));
     }
-    // A plugin page's header sits in the top 56 px, as the legacy page
-    // header did; the Files/Inbox overview and other pages keep 24 px all round.
+    // Pages with a page header (Files, Tasks, Calendar, etc.) sit in the top
+    // 56 px; other pages keep 24 px all round.
     let margin = match content {
         TabContent::Page { page_id, .. }
-            if state.app.is_plugin_page(page_id)
-                && crate::plugin_view::has_page_heading(&state.plugin_frame, page_id) =>
+            if is_inbox
+                || (state.app.is_plugin_page(page_id)
+                    && crate::plugin_view::has_page_heading(&state.plugin_frame, page_id)) =>
         {
             Margin {
                 top: crate::theme::SPACE_12 as i8,

@@ -4,7 +4,7 @@
 use super::{App, Change};
 use crate::{
     FileLink, Inbox, LinkAction, OpenAs, PluginFrame,
-    inbox::{Attention, RecentNote, greeting, ordered},
+    inbox::{Attention, RECENT_NOTES, RecentEntry, RecentGroup, RecentNote, greeting, ordered},
 };
 
 impl App {
@@ -12,6 +12,9 @@ impl App {
     /// shows them.
     pub fn inbox(&self, frame: &PluginFrame) -> Inbox {
         let platform = self.platform();
+        let now = self.system.now();
+        let zone = self.system.time_zone();
+        let top = &self.recent[..self.recent.len().min(RECENT_NOTES)];
         Inbox {
             greeting: greeting(self.system.local_hour()),
             waiting: self.waiting(),
@@ -21,7 +24,8 @@ impl App {
                 .map(|problem| Attention::of(problem, platform))
                 .collect(),
             sections: ordered(&self.rail.ordered(), self.plugin_sections(frame)),
-            recent: RecentNote::list(&self.recent),
+            recent: RecentNote::list(top, now, &zone),
+            recent_groups: RecentGroup::list(&self.recent, now, &zone),
         }
     }
 
@@ -74,7 +78,7 @@ impl App {
     }
 
     /// Show the notes changed last in a new listing of the files.
-    pub(super) fn set_recent(&mut self, recent: Vec<String>) {
+    pub(super) fn set_recent(&mut self, recent: Vec<RecentEntry>) {
         if self.recent != recent {
             self.recent = recent;
             self.listeners.emit(Change::Inbox);

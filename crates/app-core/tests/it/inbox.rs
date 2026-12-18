@@ -598,3 +598,118 @@ fn a_plain_chat_s_run_is_no_broken_link() {
         )]
     );
 }
+
+#[test]
+fn recent_groups_bucket_notes_chronologically_with_previews_folders_and_gallery_cap() {
+    let ts = |rfc3339: &str| -> u64 {
+        let parsed: jiff::Timestamp = rfc3339.parse().unwrap();
+        u64::try_from(parsed.as_second()).unwrap()
+    };
+    let mut owned_files: Vec<(String, Vec<u8>)> = vec![
+        (
+            "Today.md".to_owned(),
+            b"# Today\n\n- **Plan** the `morning` walk\n".to_vec(),
+        ),
+        (
+            "Journal/Yesterday.md".to_owned(),
+            support::note("01k00000000000000000000011", "Wrapped up **sprint**."),
+        ),
+        (
+            "Work/Q4/Week.md".to_owned(),
+            b"---\ntags: [work]\n---\n\n> Weekly review notes.\n".to_vec(),
+        ),
+        ("Month.md".to_owned(), b"Thirty day check-in.\n".to_vec()),
+        (
+            "Archive/Autumn.md".to_owned(),
+            b"October thoughts.\n".to_vec(),
+        ),
+        ("Archive/Old.md".to_owned(), b"From last year.\n".to_vec()),
+    ];
+    // Add 60 extra older notes so total exceeds GALLERY_NOTES (60).
+    for idx in 0..60 {
+        owned_files.push((
+            format!("Backlog/Note {idx:02}.md"),
+            b"Backlog item.\n".to_vec(),
+        ));
+    }
+    let refs: Vec<(&str, &[u8])> = owned_files
+        .iter()
+        .map(|(path, bytes)| (path.as_str(), bytes.as_slice()))
+        .collect();
+    let fixture = Fixture::new(&refs);
+
+    let timed = [
+        ("Today.md", "2026-12-18T14:32:00Z"),
+        ("Journal/Yesterday.md", "2026-12-17T09:00:00Z"),
+        ("Work/Q4/Week.md", "2026-12-14T11:00:00Z"),
+        ("Month.md", "2026-12-01T11:00:00Z"),
+        ("Archive/Autumn.md", "2026-10-12T11:00:00Z"),
+        ("Archive/Old.md", "2025-08-03T11:00:00Z"),
+    ];
+    for (path, instant) in timed {
+        touch(&fixture, path, ts(instant));
+    }
+    let base_backlog = ts("2024-01-01T00:00:00Z");
+    for idx in 0..60 {
+        touch(
+            &fixture,
+            &format!("Backlog/Note {idx:02}.md"),
+            base_backlog + idx as u64 * 60,
+        );
+    }
+
+    let system = support::FakeSystem::new();
+    system.set_clock("2026-12-18T18:00:00Z", "UTC");
+    let app = fixture.app_with(system);
+    let inbox = app.inbox(&app.plugin_frame());
+
+    // Inbox::recent keeps the 5-item cap while recent_groups caps at GALLERY_NOTES (60).
+    assert_eq!(inbox.recent.len(), app_core::RECENT_NOTES);
+    let total_grouped: usize = inbox
+        .recent_groups
+        .iter()
+        .map(|group| group.notes.len())
+        .sum();
+    assert_eq!(total_grouped, app_core::GALLERY_NOTES);
+
+    let headings: Vec<&str> = inbox
+        .recent_groups
+        .iter()
+        .map(|group| group.label.as_str())
+        .collect();
+    assert_eq!(
+        headings,
+        [
+            "Today",
+            "Yesterday",
+            "Previous 7 Days",
+            "Previous 30 Days",
+            "October",
+            "2025",
+            "2024",
+        ]
+    );
+    assert_eq!(inbox.recent_groups[0].notes[0].date_label, "14:32");
+    assert_eq!(inbox.recent_groups[0].notes[0].folder, None);
+    assert_eq!(
+        inbox.recent_groups[0].notes[0].preview,
+        "Plan the morning walk"
+    );
+    assert_eq!(inbox.recent_groups[1].notes[0].date_label, "Yesterday");
+    assert_eq!(
+        inbox.recent_groups[1].notes[0].folder.as_deref(),
+        Some("Journal")
+    );
+    assert_eq!(
+        inbox.recent_groups[1].notes[0].preview,
+        "Wrapped up sprint."
+    );
+    assert_eq!(
+        inbox.recent_groups[2].notes[0].folder.as_deref(),
+        Some("Q4")
+    );
+    assert_eq!(
+        inbox.recent_groups[2].notes[0].preview,
+        "Weekly review notes."
+    );
+}

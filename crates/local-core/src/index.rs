@@ -201,6 +201,18 @@ pub struct ObjectSummary {
     pub properties: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
+/// Path, modification time and bounded body excerpt for one recent note.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecentNoteSummary {
+    pub relative_path: String,
+    pub mtime_ns: i64,
+    pub body_excerpt: String,
+}
+
+/// How many leading body characters [`IndexStore::recent_note_summaries`]
+/// reads from the index for one note's preview.
+const RECENT_NOTE_EXCERPT_CHARS: i64 = 2048;
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchInput {
@@ -936,6 +948,33 @@ impl IndexStore {
             .map_err(|error| CoreError::index(error, "recent_notes"))?;
         rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(|error| CoreError::index(error, "recent_notes"))
+    }
+
+    /// Path, modification time and bounded body excerpt of the `limit`
+    /// notes whose files changed last, newest first.
+    pub fn recent_note_summaries(&self, limit: usize) -> Result<Vec<RecentNoteSummary>> {
+        let mut statement = self
+            .connection
+            .prepare_cached(
+                "SELECT f.relative_path,f.mtime_ns,COALESCE(substr(fts.body,1,?2),'') \
+                 FROM files f LEFT JOIN objects o ON o.file_id=f.id \
+                 LEFT JOIN object_fts fts ON fts.rowid=f.id \
+                 WHERE f.kind='markdown' AND (o.object_type IS NULL OR o.object_type='note') \
+                 ORDER BY f.mtime_ns DESC,f.relative_path LIMIT ?1",
+            )
+            .map_err(|error| CoreError::index(error, "recent_note_summaries"))?;
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let rows = statement
+            .query_map(params![limit, RECENT_NOTE_EXCERPT_CHARS], |row| {
+                Ok(RecentNoteSummary {
+                    relative_path: row.get(0)?,
+                    mtime_ns: row.get(1)?,
+                    body_excerpt: row.get(2)?,
+                })
+            })
+            .map_err(|error| CoreError::index(error, "recent_note_summaries"))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|error| CoreError::index(error, "recent_note_summaries"))
     }
 
     pub fn file_count(&self) -> Result<u64> {
@@ -1805,6 +1844,16 @@ mod tests {
         );
         assert!(recent.contains("files_recent"), "{recent}");
         assert!(!recent.contains("TEMP B-TREE"), "{recent}");
+        let summaries = query_plan(
+            &index,
+            "SELECT f.relative_path,f.mtime_ns,COALESCE(substr(fts.body,1,2048),'') \
+             FROM files f LEFT JOIN objects o ON o.file_id=f.id \
+             LEFT JOIN object_fts fts ON fts.rowid=f.id \
+             WHERE f.kind='markdown' AND (o.object_type IS NULL OR o.object_type='note') \
+             ORDER BY f.mtime_ns DESC,f.relative_path LIMIT 60",
+        );
+        assert!(summaries.contains("files_recent"), "{summaries}");
+        assert!(!summaries.contains("TEMP B-TREE"), "{summaries}");
     }
 
     #[test]

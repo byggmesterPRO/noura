@@ -1,31 +1,42 @@
-//! The Files home page: Waiting for you, Needs attention, and Recent.
-//! `app-core` builds what it shows; this draws it and follows the links
+//! The Files home page: uniform page header, Waiting for you, Needs
+//! attention, and a time-grouped gallery of recent notes.
+//! `app-core` builds what it shows; this draws it and follows the actions
 //! you choose.
 
-use app_core::{App, FileLink, Inbox, OpenAs};
+use app_core::{App, FileLink, Inbox, OpenAs, RecentGroup, RecentNote};
 use egui::{
-    Align, Label, Layout, Rect, Response, RichText, Sense, Stroke, Ui, UiBuilder, accesskit::Role,
-    pos2, vec2,
+    Align, Label, Layout, Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui, UiBuilder,
+    accesskit::Role,
+    pos2,
+    text::{LayoutJob, TextFormat, TextWrapping},
+    vec2,
 };
 
-use crate::theme::{
-    HAIRLINE, SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24, card_frame, card_radius,
-    control_radius, control_sm_radius, margin_xy,
-};
 use crate::{
-    common::{NodeBounds, mix, section_card},
+    common::{Btn, NodeBounds, Size, Variant, mix},
     icons,
     plugin_view::{self, Pass},
-    theme::{BODY_SIZE, Palette, SUPPORTING_SIZE},
+    theme::{
+        BODY_SIZE, HAIRLINE, ICON_XS, LARGE_TITLE_SIZE, Palette, SIDEBAR_SIZE, SPACE_0, SPACE_4,
+        SPACE_8, SPACE_12, SPACE_16, SPACE_24, SUPPORTING_SIZE, Weight, card_frame, card_radius,
+        control_sm_radius, font, margin_xy, surface_shadow, text as themed_text,
+    },
 };
 
-/// The widest the Inbox's column grows, padding included.
-const COLUMN_WIDTH: f32 = 672.0 - 48.0;
-/// The space between the Inbox's parts.
-const GAP: f32 = SPACE_24;
+/// Minimum width of one gallery card before columns wrap.
+const CARD_MIN_WIDTH: f32 = 196.0;
+/// Fixed height of one gallery card's thumbnail box.
+const CARD_THUMB_HEIGHT: f32 = 146.0;
+/// Font size for body preview lines inside a card's thumbnail box.
+const PREVIEW_TEXT_SIZE: f32 = 11.0;
+/// Height of the uniform page header row (matching Tasks and Calendar).
+const HEADER_HEIGHT: f32 = 36.0;
+/// Maximum readable measure for Waiting for you and Needs attention blocks.
+const MAX_ATTENTION_WIDTH: f32 = 720.0;
 
-/// A link you chose, and how to open what it names.
-enum Follow {
+/// What you chose on the Files home page.
+enum Action {
+    NewNote,
     Link(FileLink, OpenAs),
     Note(String, OpenAs),
 }
@@ -33,43 +44,126 @@ enum Follow {
 /// The Files home page, built from `pass`.
 pub(crate) fn show(ui: &mut Ui, app: &mut App, pass: Pass) {
     let inbox = app.inbox(pass.frame);
-    let available = ui.available_rect_before_wrap();
-    let width = available.width().min(COLUMN_WIDTH);
-    let column = Rect::from_min_size(
-        pos2(available.center().x - width / 2.0, available.top()),
-        vec2(width, available.height()),
-    );
-    let builder = UiBuilder::new()
-        .max_rect(column)
-        .layout(Layout::top_down(Align::Min));
-    let follow = ui.bounded_scope(builder, |ui| page(ui, app, &inbox)).inner;
-    match follow {
-        Some(Follow::Link(link, how)) => app.follow_link(&link, how),
-        Some(Follow::Note(path, how)) => app.open_file(&path, how),
+    let action = page(ui, app, &inbox);
+    match action {
+        Some(Action::NewNote) => app.new_note(None),
+        Some(Action::Link(link, how)) => app.follow_link(&link, how),
+        Some(Action::Note(path, how)) => app.open_file(&path, how),
         None => {}
     }
 }
 
-fn page(ui: &mut Ui, app: &mut App, inbox: &Inbox) -> Option<Follow> {
-    let mut follow = None;
+fn page(ui: &mut Ui, app: &mut App, inbox: &Inbox) -> Option<Action> {
+    let mut action = page_header(ui).then_some(Action::NewNote);
     let mut has_previous = false;
+    let attention_width = ui.available_width().min(MAX_ATTENTION_WIDTH);
+
     if !inbox.waiting.is_empty() {
-        ui.add_space(SPACE_16);
-        crate::waiting::list(ui, app);
+        ui.add_space(SPACE_8);
+        ui.scope(|ui| {
+            ui.set_width(attention_width);
+            ui.set_max_width(attention_width);
+            crate::waiting::list(ui, app);
+        });
         has_previous = true;
     }
     if !inbox.needs_attention.is_empty() {
-        ui.add_space(if has_previous { GAP } else { SPACE_16 });
-        follow = follow.or(needs_attention(ui, inbox));
+        ui.add_space(if has_previous { SPACE_16 } else { SPACE_8 });
+        let link = ui
+            .scope(|ui| {
+                ui.set_width(attention_width);
+                ui.set_max_width(attention_width);
+                needs_attention(ui, inbox)
+            })
+            .inner;
+        action = action.or(link);
         has_previous = true;
     }
-    ui.add_space(if has_previous { GAP } else { SPACE_16 });
-    follow.or(recent(ui, inbox))
+    if inbox.recent_groups.is_empty() {
+        crate::common::empty_state_with(
+            ui,
+            Some(icons::FILES),
+            "No notes yet.",
+            Some("Create a note to get started."),
+            None::<fn(&mut Ui)>,
+        );
+        return action;
+    }
+
+    let available = ui.available_width().max(1.0);
+    let cols = ((available + SPACE_16) / (CARD_MIN_WIDTH + SPACE_16))
+        .floor()
+        .max(1.0) as usize;
+    let card_width =
+        ((available - SPACE_16 * (cols.saturating_sub(1) as f32)) / cols as f32).max(1.0);
+
+    for (index, group) in inbox.recent_groups.iter().enumerate() {
+        ui.add_space(if has_previous || index > 0 {
+            SPACE_16
+        } else {
+            SPACE_8
+        });
+        action = action.or(recent_group(ui, group, cols, card_width));
+    }
+    action
+}
+
+/// Uniform top page header matching Tasks and Calendar: left-aligned 22 px
+/// semibold "Files" heading vertically centered in a 36 px row, right-aligned
+/// "+ New note" primary button, and a full-width hairline divider 12 px below.
+fn page_header(ui: &mut Ui) -> bool {
+    let palette = Palette::of(ui.ctx());
+    let mut create = false;
+    let builder = UiBuilder::new()
+        .accessibility_role(Role::Heading)
+        .accessibility_label("Files");
+    ui.bounded_scope(builder, |ui| {
+        let title_font = font(ui.ctx(), LARGE_TITLE_SIZE, Weight::Semibold);
+        let block_height = ui.fonts_mut(|fonts| fonts.row_height(&title_font));
+        let row_height = HEADER_HEIGHT.max(block_height);
+        let title = themed_text(ui.ctx(), "Files", LARGE_TITLE_SIZE, Weight::Semibold)
+            .color(palette.foreground);
+        ui.horizontal(|ui| {
+            ui.set_min_height(row_height);
+            ui.set_width(ui.available_width());
+            let row = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), row_height));
+            let mut end = ui.new_child(
+                UiBuilder::new()
+                    .max_rect(row)
+                    .layout(Layout::right_to_left(Align::Center)),
+            );
+            create = Btn::new("New note")
+                .variant(Variant::Default)
+                .size(Size::Sm)
+                .icon(icons::PLUS)
+                .show(&mut end)
+                .clicked();
+            let room = (row.width() - end.min_rect().width() - SPACE_16).max(0.0);
+            let top_offset = ((row_height - block_height) * 0.5).max(0.0);
+            ui.scope(|ui| {
+                ui.set_width(room);
+                ui.set_max_width(room);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = SPACE_0;
+                    ui.add_space(top_offset);
+                    ui.add(Label::new(title).truncate());
+                });
+            });
+        });
+        let rect = ui.min_rect();
+        let y = rect.bottom() + SPACE_12;
+        let width = ui.max_rect().x_range().expand(SPACE_24);
+        ui.painter()
+            .hline(width, y, Stroke::new(HAIRLINE, palette.border));
+        let below = y - ui.cursor().top();
+        ui.add_space(below.max(0.0));
+    });
+    create
 }
 
 /// A section heading on the Files home page.
-fn section_heading(ui: &mut Ui, text: &str, icon: icons::Icon) {
-    plugin_view::section_header_with_icon(ui, text, None, None, Some(icon));
+fn section_heading(ui: &mut Ui, text: &str, icon: Option<icons::Icon>) {
+    plugin_view::section_header_with_icon(ui, text, None, None, icon);
 }
 
 /// A bordered box that holds a part's rows.
@@ -86,8 +180,8 @@ fn rows<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
 /// How a click on a link opens what it names, as a click in the file tree
 /// does: a preview, or a kept tab with Cmd-click (Ctrl-click on Windows
 /// and Linux) or a middle-click. A double-click can't keep the tab here as
-/// it does in the tree: the first click's preview takes the Inbox's place,
-/// so the second lands on the note.
+/// it does in the tree: the first click's preview takes the Files page's
+/// place, so the second lands on the note.
 fn opened_as(ui: &Ui, response: &Response) -> Option<OpenAs> {
     if response.middle_clicked() {
         Some(OpenAs::Kept)
@@ -103,11 +197,11 @@ fn opened_as(ui: &Ui, response: &Response) -> Option<OpenAs> {
     }
 }
 
-fn needs_attention(ui: &mut Ui, inbox: &Inbox) -> Option<Follow> {
+fn needs_attention(ui: &mut Ui, inbox: &Inbox) -> Option<Action> {
     let palette = Palette::of(ui.ctx());
-    let mut follow = None;
-    section_heading(ui, "Needs attention", icons::WARNING);
-    ui.add_space(SPACE_8);
+    let mut action = None;
+    section_heading(ui, "Needs attention", Some(icons::WARNING));
+    ui.add_space(SPACE_4);
     let list = UiBuilder::new()
         .accessibility_role(Role::List)
         .accessibility_label("Needs attention");
@@ -126,7 +220,7 @@ fn needs_attention(ui: &mut Ui, inbox: &Inbox) -> Option<Follow> {
                         for link in &item.links {
                             let response = attention_link(ui, &link.label, &palette);
                             if let Some(how) = opened_as(ui, &response) {
-                                follow = Some(Follow::Link(link.clone(), how));
+                                action = Some(Action::Link(link.clone(), how));
                             }
                         }
                     });
@@ -134,7 +228,7 @@ fn needs_attention(ui: &mut Ui, inbox: &Inbox) -> Option<Follow> {
             }
         });
     });
-    follow
+    action
 }
 
 /// A link inside Needs attention with hover, pointer-down and focus feedback.
@@ -168,142 +262,271 @@ fn attention_link(ui: &mut Ui, label: &str, palette: &Palette) -> Response {
     response
 }
 
-fn recent(ui: &mut Ui, inbox: &Inbox) -> Option<Follow> {
-    section_heading(ui, "Recent", icons::NEW_NOTE);
-    ui.add_space(SPACE_8);
-    if inbox.recent.is_empty() {
-        rows(ui, |ui| {
-            let palette = Palette::of(ui.ctx());
-            ui.spacing_mut().item_spacing.y = SPACE_4;
-            ui.label(
-                RichText::new("No notes yet.")
-                    .size(BODY_SIZE)
-                    .color(palette.foreground),
-            );
-            ui.label(
-                RichText::new("Create a note from the sidebar.")
-                    .size(SUPPORTING_SIZE)
-                    .color(palette.muted_foreground),
-            );
-        });
-        return None;
-    }
-    let palette = Palette::of(ui.ctx());
-    let mut follow = None;
-    // Elevated card of 40 px rows with hairline dividers between,
-    // each filling on hover and pointer-down.
-    section_card(ui.ctx()).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.spacing_mut().item_spacing.y = 0.0;
-        let count = inbox.recent.len();
-        let inner_r = card_radius().nw.saturating_sub(1);
-        for (index, note) in inbox.recent.iter().enumerate() {
-            let (rect, response) =
-                ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::click());
-            // Notes that share a title show their paths to tell them
-            // apart.
-            let label = if note.shares_title {
-                format!("{}, {}", note.title, note.relative_path)
-            } else {
-                note.title.clone()
-            };
-            response.widget_info(|| egui::WidgetInfo::labeled(Role::Link, true, &label));
-            let path = note.relative_path.clone();
-            ui.ctx().accesskit_node_builder(response.id, |node| {
-                node.set_description(path);
-            });
-            if ui.is_rect_visible(rect) {
-                let painter = ui.painter();
-                if response.is_pointer_button_down_on() || response.hovered() {
-                    let corner = egui::CornerRadius {
-                        nw: if index == 0 { inner_r } else { 0 },
-                        ne: if index == 0 { inner_r } else { 0 },
-                        sw: if index + 1 == count { inner_r } else { 0 },
-                        se: if index + 1 == count { inner_r } else { 0 },
-                    };
-                    let fill_rect = Rect::from_min_max(
-                        pos2(
-                            rect.left() + HAIRLINE,
-                            if index == 0 {
-                                rect.top() + HAIRLINE
-                            } else {
-                                rect.top()
-                            },
-                        ),
-                        pos2(
-                            rect.right() - HAIRLINE,
-                            if index + 1 == count {
-                                rect.bottom() - HAIRLINE
-                            } else {
-                                rect.bottom()
-                            },
-                        ),
-                    );
-                    let fill = if response.is_pointer_button_down_on() {
-                        mix(palette.accent, palette.foreground, 0.05)
+fn recent_group(ui: &mut Ui, group: &RecentGroup, cols: usize, card_width: f32) -> Option<Action> {
+    let mut action = None;
+    section_heading(ui, &group.label, None);
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = SPACE_0;
+        ui.add_space(SPACE_4);
+        let roles = crate::theme::spacing(ui.ctx());
+        let title_font = font(ui.ctx(), SIDEBAR_SIZE, Weight::Semibold);
+        let meta_font = font(ui.ctx(), SUPPORTING_SIZE, Weight::Regular);
+        let (title_h, meta_h) =
+            ui.fonts_mut(|fonts| (fonts.row_height(&title_font), fonts.row_height(&meta_font)));
+        let folder_line_h = meta_h.max(ICON_XS);
+        let two_line_h = CARD_THUMB_HEIGHT + SPACE_8 + title_h + roles.gap_tight + meta_h;
+        let three_line_h = two_line_h + roles.gap_tight + folder_line_h;
+
+        for (row_index, row_notes) in group.notes.chunks(cols).enumerate() {
+            if row_index > 0 {
+                ui.add_space(SPACE_16);
+            }
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = SPACE_16;
+                for note in row_notes {
+                    let card_h = if note.shares_title || note.folder.is_some() {
+                        three_line_h
                     } else {
-                        palette.accent
+                        two_line_h
                     };
-                    painter.rect_filled(fill_rect, corner, fill);
-                }
-                if index > 0 {
-                    painter.hline(
-                        (rect.left() + HAIRLINE)..=(rect.right() - HAIRLINE),
-                        rect.top(),
-                        Stroke::new(HAIRLINE, palette.border.gamma_multiply(0.6)),
-                    );
-                }
-                let room = (rect.width() - 32.0).max(0.0);
-                let title_room = if note.shares_title { room * 0.65 } else { room };
-                let title = egui::WidgetText::from(
-                    RichText::new(&note.title).font(egui::FontId::proportional(BODY_SIZE)),
-                )
-                .into_galley(
-                    ui,
-                    Some(egui::TextWrapMode::Truncate),
-                    title_room,
-                    egui::TextStyle::Body,
-                );
-                let at = pos2(rect.left() + 16.0, rect.center().y - title.size().y / 2.0);
-                let end = at.x + title.size().x;
-                painter.galley(at, title, palette.foreground);
-                if note.shares_title {
-                    let path_room = (rect.right() - 16.0 - end - 8.0).max(0.0);
-                    if path_room > 0.0 {
-                        let path = egui::WidgetText::from(
-                            RichText::new(&note.relative_path)
-                                .font(egui::FontId::proportional(SUPPORTING_SIZE)),
-                        )
-                        .into_galley(
-                            ui,
-                            Some(egui::TextWrapMode::Truncate),
-                            path_room,
-                            egui::TextStyle::Small,
-                        );
-                        let at = pos2(end + 8.0, rect.center().y - path.size().y / 2.0);
-                        let shown = Rect::from_min_size(at, path.size());
-                        painter.galley(at, path, palette.muted_foreground);
-                        // The path reads on its own too, as the legacy
-                        // label beside the title did.
-                        let label = ui.interact(shown, response.id.with("path"), Sense::hover());
-                        let text = note.relative_path.clone();
-                        label.widget_info(|| egui::WidgetInfo::labeled(Role::Label, true, &text));
+                    let picked = ui
+                        .push_id(&note.relative_path, |ui| {
+                            note_card(ui, note, card_width, card_h)
+                        })
+                        .inner;
+                    if let Some(picked) = picked {
+                        action.get_or_insert(picked);
                     }
                 }
-                if response.has_focus() {
-                    crate::common::focus_ring(
-                        painter,
-                        rect.shrink(2.0),
-                        control_radius(),
-                        &palette,
+            });
+        }
+    });
+    action
+}
+
+fn note_card(ui: &mut Ui, note: &RecentNote, width: f32, height: f32) -> Option<Action> {
+    let palette = Palette::of(ui.ctx());
+    let dark = ui.visuals().dark_mode;
+    let roles = crate::theme::spacing(ui.ctx());
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+    if response.gained_focus() {
+        response.scroll_to_me(None);
+    }
+
+    // Notes that share a title show their paths to tell them apart.
+    let label = if note.shares_title {
+        format!("{}, {}", note.title, note.relative_path)
+    } else {
+        note.title.clone()
+    };
+    response.widget_info(|| egui::WidgetInfo::labeled(Role::Link, true, &label));
+    let description = note.relative_path.clone();
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_description(description);
+    });
+
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let pressed = response.is_pointer_button_down_on();
+        let hovered = response.hovered();
+        let corner = card_radius();
+
+        let thumb_rect = Rect::from_min_size(rect.min, vec2(width, CARD_THUMB_HEIGHT));
+        let paint_thumb = if pressed {
+            thumb_rect.shrink(0.5)
+        } else {
+            thumb_rect
+        };
+        let fill = if pressed {
+            if dark {
+                mix(palette.control_hover, palette.foreground, 0.05)
+            } else {
+                mix(palette.surface, palette.accent, 0.85)
+            }
+        } else if hovered {
+            if dark {
+                mix(palette.surface, palette.control_hover, 0.75)
+            } else {
+                mix(palette.surface, palette.accent, 0.4)
+            }
+        } else {
+            palette.surface
+        };
+        let border_color = if hovered || pressed {
+            mix(palette.border, palette.foreground, 0.14)
+        } else {
+            palette.border
+        };
+
+        painter.add(surface_shadow(dark).as_shape(paint_thumb, corner));
+        painter.rect(
+            paint_thumb,
+            corner,
+            fill,
+            Stroke::new(HAIRLINE, border_color),
+            StrokeKind::Inside,
+        );
+        if response.has_focus() {
+            crate::common::focus_ring(painter, paint_thumb, corner, &palette);
+        }
+
+        // Mini-page contents inside the thumbnail box, clipped cleanly.
+        let inner = paint_thumb.shrink(SPACE_12);
+        if inner.width() > 0.0 && inner.height() > 0.0 {
+            let clipped = painter.with_clip_rect(inner);
+            let thumb_title_font = font(ui.ctx(), SUPPORTING_SIZE, Weight::Semibold);
+            let mut title_job = LayoutJob::single_section(
+                note.title.clone(),
+                TextFormat {
+                    font_id: thumb_title_font,
+                    color: palette.foreground,
+                    ..Default::default()
+                },
+            );
+            title_job.wrap = TextWrapping {
+                max_width: inner.width(),
+                max_rows: 1,
+                break_anywhere: true,
+                ..Default::default()
+            };
+            let title_galley = painter.layout_job(title_job);
+            let preview_top = inner.top() + title_galley.size().y + SPACE_4;
+            clipped.galley(inner.min, title_galley, palette.foreground);
+
+            if !note.preview.is_empty() && preview_top < inner.bottom() {
+                let preview_font = font(ui.ctx(), PREVIEW_TEXT_SIZE, Weight::Regular);
+                let line_h = ui
+                    .fonts_mut(|fonts| fonts.row_height(&preview_font))
+                    .max(1.0);
+                let max_rows = ((inner.bottom() - preview_top) / line_h).floor() as usize;
+                if max_rows > 0 {
+                    let mut preview_job = LayoutJob::single_section(
+                        note.preview.clone(),
+                        TextFormat {
+                            font_id: preview_font,
+                            color: palette.muted_foreground,
+                            ..Default::default()
+                        },
+                    );
+                    preview_job.wrap = TextWrapping {
+                        max_width: inner.width(),
+                        max_rows,
+                        ..Default::default()
+                    };
+                    let preview_galley = painter.layout_job(preview_job);
+                    clipped.galley(
+                        pos2(inner.left(), preview_top),
+                        preview_galley,
+                        palette.muted_foreground,
                     );
                 }
             }
-            let response = response.on_hover_text(&note.relative_path);
-            if let Some(how) = opened_as(ui, &response) {
-                follow = Some(Follow::Note(note.relative_path.clone(), how));
+        }
+
+        // Caption centered directly below the thumbnail box.
+        let center_x = rect.center().x;
+        let mut y = thumb_rect.bottom() + SPACE_8;
+
+        let caption_title_font = font(ui.ctx(), SIDEBAR_SIZE, Weight::Semibold);
+        let mut caption_title_job = LayoutJob::single_section(
+            note.title.clone(),
+            TextFormat {
+                font_id: caption_title_font,
+                color: palette.foreground,
+                ..Default::default()
+            },
+        );
+        caption_title_job.wrap = TextWrapping {
+            max_width: width,
+            max_rows: 1,
+            break_anywhere: true,
+            ..Default::default()
+        };
+        let caption_title = painter.layout_job(caption_title_job);
+        let title_size = caption_title.size();
+        painter.galley(
+            pos2(center_x - title_size.x * 0.5, y),
+            caption_title,
+            palette.foreground,
+        );
+        y += title_size.y + roles.gap_tight;
+
+        let meta_font = font(ui.ctx(), SUPPORTING_SIZE, Weight::Regular);
+        let mut date_job = LayoutJob::single_section(
+            note.date_label.clone(),
+            TextFormat {
+                font_id: meta_font.clone(),
+                color: palette.muted_foreground,
+                ..Default::default()
+            },
+        );
+        date_job.wrap = TextWrapping {
+            max_width: width,
+            max_rows: 1,
+            break_anywhere: true,
+            ..Default::default()
+        };
+        let date_galley = painter.layout_job(date_job);
+        let date_size = date_galley.size();
+        painter.galley(
+            pos2(center_x - date_size.x * 0.5, y),
+            date_galley,
+            palette.muted_foreground,
+        );
+        y += date_size.y + roles.gap_tight;
+
+        let third_text = if note.shares_title {
+            Some(note.relative_path.as_str())
+        } else {
+            note.folder.as_deref()
+        };
+        if let Some(text) = third_text {
+            let show_icon = note.folder.is_some();
+            let icon_part = if show_icon { ICON_XS + SPACE_4 } else { 0.0 };
+            let text_room = (width - icon_part).max(1.0);
+            let mut folder_job = LayoutJob::single_section(
+                text.to_owned(),
+                TextFormat {
+                    font_id: meta_font,
+                    color: palette.muted_foreground,
+                    ..Default::default()
+                },
+            );
+            folder_job.wrap = TextWrapping {
+                max_width: text_room,
+                max_rows: 1,
+                break_anywhere: true,
+                ..Default::default()
+            };
+            let folder_galley = painter.layout_job(folder_job);
+            let folder_size = folder_galley.size();
+            let line_h = folder_size.y.max(if show_icon { ICON_XS } else { 0.0 });
+            let total_w = icon_part + folder_size.x;
+            let start_x = center_x - total_w * 0.5;
+            if show_icon {
+                let icon_rect = Rect::from_min_size(
+                    pos2(start_x, y + (line_h - ICON_XS) * 0.5),
+                    vec2(ICON_XS, ICON_XS),
+                );
+                icons::paint(
+                    painter,
+                    icons::FOLDER,
+                    icon_rect,
+                    palette.muted_foreground,
+                    false,
+                );
+            }
+            let text_pos = pos2(start_x + icon_part, y + (line_h - folder_size.y) * 0.5);
+            let shown = Rect::from_min_size(text_pos, folder_size);
+            painter.galley(text_pos, folder_galley, palette.muted_foreground);
+            if note.shares_title {
+                let path_label = ui.interact(shown, response.id.with("path"), Sense::hover());
+                let path_text = note.relative_path.clone();
+                path_label.widget_info(|| egui::WidgetInfo::labeled(Role::Label, true, &path_text));
             }
         }
-    });
-    follow
+    }
+
+    let response = response.on_hover_text(&note.relative_path);
+    opened_as(ui, &response).map(|how| Action::Note(note.relative_path.clone(), how))
 }

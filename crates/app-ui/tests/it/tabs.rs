@@ -192,7 +192,7 @@ fn closing_the_last_note_tab_falls_back_to_files_with_nothing_highlighted() {
             .query_by_role_and_label(Role::MultilineTextInput, "Note text")
             .is_none()
     );
-    document.get_by_role_and_label(Role::Heading, "Recent");
+    document.get_by_role_and_label(Role::Heading, "Files");
 }
 
 /// The tab with keyboard focus.
