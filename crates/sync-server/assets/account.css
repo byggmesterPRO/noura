@@ -274,7 +274,8 @@ main:not(:has(.account-shell)) a.button {
 
 button.secondary,
 a.button.secondary,
-.passkey-ready button.link-button {
+.passkey-ready button.link-button,
+.passkey-ready ~ form button.link-button {
   background: var(--control);
   color: var(--fg);
   box-shadow: var(--shadow-control);
@@ -282,23 +283,48 @@ a.button.secondary,
 
 button.secondary:hover,
 a.button.secondary:hover,
-.passkey-ready button.link-button:hover {
+.passkey-ready button.link-button:hover,
+.passkey-ready ~ form button.link-button:hover {
   background: var(--hover-bg);
 }
 
 @media (prefers-color-scheme: dark) {
   button.secondary,
   a.button.secondary,
-  .passkey-ready button.link-button {
+  .passkey-ready button.link-button,
+  .passkey-ready ~ form button.link-button {
     background: var(--control);
     box-shadow: none;
   }
 
   button.secondary:hover,
   a.button.secondary:hover,
-  .passkey-ready button.link-button:hover {
+  .passkey-ready button.link-button:hover,
+  .passkey-ready ~ form button.link-button:hover {
     background: var(--control-hover);
   }
+}
+
+.passkey-only {
+  margin: 0 0 1rem;
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
 }
 
 .status:empty {

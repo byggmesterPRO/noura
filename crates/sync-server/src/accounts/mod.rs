@@ -45,8 +45,8 @@ use serde_json::{Value, json};
 use sync_protocol::types::{Id, from_base64url, to_base64url};
 use sync_store::{Backend, CeremonyKind, PasskeyRow, SignInToken, Store};
 use webauthn_rs::prelude::{
-    Passkey, PasskeyAuthentication, PasskeyRegistration, PublicKeyCredential,
-    RegisterPublicKeyCredential, Uuid,
+    CreationChallengeResponse, DiscoverableAuthentication, DiscoverableKey, Passkey,
+    PasskeyRegistration, PublicKeyCredential, RegisterPublicKeyCredential, Uuid,
 };
 use webauthn_rs::{Webauthn, WebauthnBuilder};
 
@@ -1285,6 +1285,20 @@ fn passkey_refused() -> Response {
     )
 }
 
+/// Requests a discoverable credential so email-less sign-in finds it.
+/// `webauthn-rs`'s `start_passkey_registration` sets `residentKey: discouraged`,
+/// which keeps authenticators from storing the user handle needed by
+/// `start_discoverable_authentication`.
+fn require_discoverable(options: &mut CreationChallengeResponse) {
+    if let Some(selection) = options.public_key.authenticator_selection.as_mut() {
+        selection.resident_key = Some(
+            serde_json::from_value(json!("required"))
+                .expect("required is a valid ResidentKeyRequirement"),
+        );
+        selection.require_resident_key = true;
+    }
+}
+
 /// `POST /account/passkeys/sign-up/start`: a registration ceremony for an
 /// email. Every email gets one, so the answer reveals nothing about the
 /// allowlist.
@@ -1325,11 +1339,12 @@ async fn sign_up_start<B: Backend>(
         Err(error) => return json_failure(error),
     };
     let webauthn = accounts.webauthn.as_ref().expect("checked in json_body");
-    let (options, registration) =
+    let (mut options, registration) =
         match webauthn.start_passkey_registration(handle, &email, &email, None) {
             Ok(started) => started,
             Err(error) => return json_failure(error),
         };
+    require_discoverable(&mut options);
     let state_bytes = match serde_json::to_vec(&registration) {
         Ok(bytes) => bytes,
         Err(error) => return json_failure(error),
@@ -1474,49 +1489,32 @@ async fn account_passkeys<B: Backend>(
         .map_err(|e| Box::new(json_failure(format!("a stored passkey doesn't parse: {e}"))))
 }
 
-/// `POST /account/passkeys/sign-in/start`: an authentication ceremony for
-/// the passkeys of an email's account.
+/// `POST /account/passkeys/sign-in/start`: a discoverable authentication
+/// ceremony that identifies the account from the passkey itself.
 async fn sign_in_start<B: Backend>(
     State(state): State<AppState<B>>,
     headers: HeaderMap,
     body: Body,
 ) -> Response {
     let accounts = &state.accounts;
-    let value = match json_body(accounts, &headers, body).await {
-        Ok(value) => value,
-        Err(response) => return *response,
-    };
-    let email = match json_email(&value) {
-        Ok(email) => email,
-        Err(response) => return *response,
-    };
-    let account = match state.store.account_id(&email) {
-        Ok(account) => account,
-        Err(error) => return json_failure(error),
-    };
-    let passkeys = match account_passkeys(&state.store, account).await {
-        Ok(passkeys) => passkeys,
-        Err(response) => return *response,
-    };
-    if passkeys.is_empty() {
-        return json_error(
-            StatusCode::NOT_FOUND,
-            "no_passkey",
-            "No passkey signs in to that address. Use an email link instead.",
-        );
+    if let Err(response) = json_body(accounts, &headers, body).await {
+        return *response;
     }
     let webauthn = accounts.webauthn.as_ref().expect("checked in json_body");
-    let (options, authentication) = match webauthn.start_passkey_authentication(&passkeys) {
+    let (mut options, authentication) = match webauthn.start_discoverable_authentication() {
         Ok(started) => started,
         Err(error) => return json_failure(error),
     };
+    // `start_discoverable_authentication` sets `mediation: Conditional` for
+    // autofill UI; our sign-in button opens the modal passkey picker instead.
+    options.mediation = None;
     let state_bytes = match serde_json::to_vec(&authentication) {
         Ok(bytes) => bytes,
         Err(error) => return json_failure(error),
     };
     match state
         .store
-        .begin_ceremony(CeremonyKind::SignIn, Some(account), None, state_bytes)
+        .begin_ceremony(CeremonyKind::SignIn, None, None, state_bytes)
         .await
     {
         Ok(ceremony) => json_reply(
@@ -1527,8 +1525,8 @@ async fn sign_in_start<B: Backend>(
     }
 }
 
-/// `POST /account/passkeys/sign-in/finish`: checks the assertion, moves the
-/// passkey's counter and starts a web session.
+/// `POST /account/passkeys/sign-in/finish`: checks the discoverable assertion,
+/// moves the passkey's counter and starts a web session.
 async fn sign_in_finish<B: Backend>(
     State(state): State<AppState<B>>,
     headers: HeaderMap,
@@ -1551,23 +1549,33 @@ async fn sign_in_finish<B: Backend>(
         Ok(None) => return expired_ceremony(),
         Err(error) => return json_failure(error),
     };
-    let Some(account) = row.account else {
-        return expired_ceremony();
-    };
-    let Ok(authentication) = serde_json::from_slice::<PasskeyAuthentication>(&row.state) else {
+    let Ok(authentication) = serde_json::from_slice::<DiscoverableAuthentication>(&row.state)
+    else {
         return json_failure("a stored ceremony doesn't parse");
     };
     let webauthn = accounts.webauthn.as_ref().expect("checked in json_body");
-    let Ok(result) = webauthn.finish_passkey_authentication(&credential, &authentication) else {
+    let Ok((user_id, cred_id)) = webauthn.identify_discoverable_authentication(&credential) else {
         return passkey_refused();
     };
-    let stored = match state.store.passkey(result.cred_id().to_vec()).await {
-        Ok(Some(stored)) if stored.account == account => stored,
-        Ok(_) => return passkey_refused(),
+    let stored = match state.store.passkey(cred_id.to_vec()).await {
+        Ok(Some(stored)) => stored,
+        Ok(None) => return passkey_refused(),
         Err(error) => return json_failure(error),
     };
+    match user_handle(&state.store, stored.account) {
+        Ok(expected) if expected == user_id => {}
+        Ok(_) => return passkey_refused(),
+        Err(error) => return json_failure(error),
+    }
     let Ok(mut passkey) = serde_json::from_slice::<Passkey>(&stored.passkey) else {
         return json_failure("a stored passkey doesn't parse");
+    };
+    let Ok(result) = webauthn.finish_discoverable_authentication(
+        &credential,
+        authentication,
+        &[DiscoverableKey::from(&passkey)],
+    ) else {
+        return passkey_refused();
     };
     if passkey.update_credential(&result) == Some(true) {
         let bytes = match serde_json::to_vec(&passkey) {
@@ -1582,7 +1590,7 @@ async fn sign_in_finish<B: Backend>(
             return json_failure(error);
         }
     }
-    match state.store.start_web_session(account).await {
+    match state.store.start_web_session(stored.account).await {
         Ok(session) => with_cookie(
             json_reply(StatusCode::OK, json!({ "status": "signed_in" })),
             session_cookie(accounts, &session),
@@ -1625,11 +1633,12 @@ async fn add_start<B: Backend>(
         Err(error) => return json_failure(error),
     };
     let webauthn = accounts.webauthn.as_ref().expect("checked in json_body");
-    let (options, registration) =
+    let (mut options, registration) =
         match webauthn.start_passkey_registration(handle, &email, &email, Some(existing)) {
             Ok(started) => started,
             Err(error) => return json_failure(error),
         };
+    require_discoverable(&mut options);
     let state_bytes = match serde_json::to_vec(&registration) {
         Ok(bytes) => bytes,
         Err(error) => return json_failure(error),

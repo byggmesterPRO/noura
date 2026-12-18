@@ -45,7 +45,7 @@ tracing-subscriber.workspace = true
 url.workspace = true
 # Passkey ceremonies, unmodified. Their state lives in the store between a
 # ceremony's two requests, so a request may land on another instance.
-webauthn-rs = { workspace = true, features = ["danger-allow-state-serialisation"] }
+webauthn-rs = { workspace = true, features = ["conditional-ui", "danger-allow-state-serialisation"] }
 
 [dev-dependencies]
 async-trait.workspace = true
