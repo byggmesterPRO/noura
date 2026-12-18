@@ -15,7 +15,7 @@ use app_core::sync::recovery::KIT_WARNING;
 use egui::{RichText, TextEdit, Ui};
 
 use crate::FolderPicker;
-use crate::common::{Btn, Size, Variant, description, primary_button};
+use crate::common::{Btn, Size, Variant, description, field_label, primary_button};
 use crate::theme::SPACE_8;
 use crate::theme::TITLE_SIZE;
 
@@ -427,7 +427,8 @@ fn signed_out(
     view: &mut AccountView,
     actions: &mut Vec<AccountAction>,
 ) {
-    group(ui, "Server address", |ui| {
+    group(ui, "Sign in", |ui| {
+        field_label(ui, "Server address");
         let server = view.server.get_or_insert_with(|| screen.server.clone());
         let response = ui
             .add(
@@ -439,9 +440,15 @@ fn signed_out(
         if response.changed() {
             actions.push(AccountAction::SetServer(server.clone()));
         }
-        description(ui, "Use https:// unless the server runs on this computer.");
         if let Some(problem) = &screen.server_problem {
             alert(ui, problem);
+        }
+        if screen.problem.as_deref() == Some(SIGN_IN_AGAIN) {
+            ui.label(SIGN_IN_AGAIN);
+        }
+        let ready = screen.server_problem.is_none() && !screen.server.trim().is_empty();
+        if primary_button(ui, "Sign in with your browser", ready && !screen.busy).clicked() {
+            actions.push(AccountAction::SignIn);
         }
     });
     if screen.can_retry {
@@ -459,15 +466,6 @@ fn signed_out(
             }
         });
     }
-    group(ui, "Sign in", |ui| {
-        if screen.problem.as_deref() == Some(SIGN_IN_AGAIN) {
-            ui.label(SIGN_IN_AGAIN);
-        }
-        let ready = screen.server_problem.is_none() && !screen.server.trim().is_empty();
-        if primary_button(ui, "Sign in with your browser", ready && !screen.busy).clicked() {
-            actions.push(AccountAction::SignIn);
-        }
-    });
     group(ui, "Recover with a kit", |ui| {
         ui.add(
             TextEdit::singleline(&mut view.kit_path)
