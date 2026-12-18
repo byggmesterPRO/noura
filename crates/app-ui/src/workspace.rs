@@ -21,9 +21,10 @@ use crate::{
     rail,
     tab_bar::{self},
     theme::{
-        HAIRLINE, ICON, ICON_SMALL, Palette, RAIL_ITEM, RAIL_WIDTH, SIDEBAR_SIZE, SPACE_0, SPACE_4,
-        SPACE_6, SPACE_8, SPACE_16, SPACE_24, SUPPORTING_SIZE, TITLE_BAR_HEIGHT, TITLE_BUTTON,
-        TITLE_SIZE, Weight, centered, control_radius, font, margin,
+        HAIRLINE, ICON, ICON_SMALL, Palette, RAIL_ITEM, RAIL_WIDTH, ROW_HEIGHT, SIDEBAR_SIZE,
+        SPACE_0, SPACE_4, SPACE_6, SPACE_8, SPACE_16, SPACE_24, SUPPORTING_SIZE, TITLE_BAR_HEIGHT,
+        TITLE_BUTTON, TITLE_SIZE, Weight, centered, control_radius, control_sm_radius, font,
+        margin,
     },
     tree,
 };
@@ -332,7 +333,11 @@ fn sidebar_search_bar(ui: &mut Ui, app: &mut app_core::App) {
         .map(|shortcut| crate::keys::shortcut_text(&shortcut, app.platform()));
     let prev_y = ui.spacing().item_spacing.y;
     ui.spacing_mut().item_spacing.y = SPACE_0;
-    let (_, rect) = ui.allocate_space(vec2(ui.available_width(), TITLE_BUTTON));
+    let (_, slot) = ui.allocate_space(vec2(ui.available_width(), TITLE_BUTTON));
+    let rect = Rect::from_min_size(
+        pos2(slot.left(), slot.top() + centered(TITLE_BUTTON, ROW_HEIGHT)),
+        vec2(slot.width(), ROW_HEIGHT),
+    );
     ui.add_space(SPACE_8);
     ui.spacing_mut().item_spacing.y = prev_y;
 
@@ -348,7 +353,7 @@ fn sidebar_search_bar(ui: &mut Ui, app: &mut app_core::App) {
         let painter = ui.painter();
         let palette = Palette::of(ui.ctx());
         let roles = crate::theme::spacing(ui.ctx());
-        let corner = control_radius();
+        let corner = control_sm_radius();
         let fill = if response.is_pointer_button_down_on() {
             common::mix(palette.control_hover, palette.foreground, 0.05)
         } else if response.hovered() {

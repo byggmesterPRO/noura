@@ -171,16 +171,16 @@ fn items_sit_on_the_scale() {
         }
         assert_eq!(settings.top() - switcher.bottom(), 4.0, "{platform:?}");
         assert_eq!(window.bottom() - settings.bottom(), 8.0, "{platform:?}");
-        // The sidebar's top Search bar sits level with the first item,
-        // and the Files header row (32 tall, 28 heading centered in it)
-        // starts 8 below it.
+        // The sidebar's top Search bar (28 tall, centered in a 32 slot)
+        // sits level with the first item, and the Files header row (32
+        // tall, 28 heading centered in it) starts 8 below the slot.
         let search = harness.get_by_role_and_label(Role::Button, "Search").rect();
-        assert_eq!(search.height(), 32.0, "{platform:?}");
+        assert_eq!(search.height(), 28.0, "{platform:?}");
         assert_eq!(search.center().y, items[0].center().y, "{platform:?}");
         let files = harness.get_by_role_and_label(Role::Button, "Files").rect();
         assert_eq!(
             files.center().y,
-            search.bottom() + 8.0 + 16.0,
+            search.bottom() + 2.0 + 8.0 + 16.0,
             "{platform:?}"
         );
     }
