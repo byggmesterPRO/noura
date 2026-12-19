@@ -51,11 +51,17 @@ struct State {
     orb: Option<String>,
     /// The default Orb's plain chat the page shows: none for its latest,
     /// or a new chat when `new_chat` says so, which the first message you
-    /// send creates.
+    /// send creates. `in_chats` distinguishes plain chats from the default
+    /// Orb's own view.
     chat: Option<String>,
     new_chat: bool,
+    in_chats: bool,
     /// Whether the Orb's side panel shows.
     panel: bool,
+    /// Whether the custom Orb's panel shows the custom routine schedule field.
+    routine_custom: bool,
+    /// Initial schedule text when creating a new routine from the default Orb's panel.
+    routine_schedule: Option<String>,
     /// The run of the last message you sent in each chat, by chat ID.
     runs: BTreeMap<String, String>,
     /// What the message box holds when it next draws: a message that
@@ -90,7 +96,10 @@ static STATE: Mutex<State> = Mutex::new(State {
     orb: None,
     chat: None,
     new_chat: false,
+    in_chats: false,
     panel: false,
+    routine_custom: false,
+    routine_schedule: None,
     runs: BTreeMap::new(),
     draft: String::new(),
     unsent: BTreeMap::new(),
@@ -187,6 +196,10 @@ impl Plugin for Ai {
                     state.orb = None;
                     state.chat = None;
                     state.new_chat = true;
+                    state.in_chats = true;
+                    state.panel = false;
+                    state.routine_custom = false;
+                    state.routine_schedule = None;
                     state.notice = None;
                     state.renaming = None;
                     state.run = None;
@@ -219,6 +232,7 @@ impl Plugin for Ai {
             page::open_chat(&mut state, &opening.chat);
             if opening.orb != look::DEFAULT_ORB {
                 state.orb = Some(opening.orb);
+                state.in_chats = false;
             }
             state.run = Some(opening.run);
             state.notice = None;

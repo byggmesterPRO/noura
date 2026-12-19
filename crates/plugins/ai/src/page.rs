@@ -185,17 +185,31 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
     let run = current_run(state, &orb);
     let busy = run.as_ref().is_some_and(busy)
         || (orb.id != look::DEFAULT_ORB && orb.state == OrbState::Working);
-    view.pill(
-        View::ROOT,
-        PILL,
-        &orb.title,
-        Some(look::avatar(&orb)),
-        state.panel,
-    );
+    let plain_chat = state.in_chats && orb.id == look::DEFAULT_ORB;
+    let chat_title = if state.new_chat {
+        "New chat"
+    } else {
+        chat.as_ref().map_or("Chat", |chat| chat.title.as_str())
+    };
+    if plain_chat {
+        view.pill(View::ROOT, PILL, chat_title, None, state.panel);
+    } else {
+        view.pill(
+            View::ROOT,
+            PILL,
+            &orb.title,
+            Some(look::avatar(&orb)),
+            state.panel,
+        );
+    }
     // Noura draws Waiting for you and answers its buttons itself; it draws
     // nothing while nothing waits.
     view.waiting(View::ROOT, "orb-waiting");
-    let talk = view.conversation(View::ROOT, CONVERSATION, &orb.title);
+    let talk = view.conversation(
+        View::ROOT,
+        CONVERSATION,
+        if plain_chat { chat_title } else { &orb.title },
+    );
     if chat
         .as_ref()
         .is_some_and(|chat| chat.retention == ai::Retention::Ephemeral)
@@ -272,19 +286,18 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
                 ),
             );
         }
-        let composer = view.composer(
-            talk,
-            COMPOSER,
-            &format!("Message {}", orb.title),
-            &state.draft,
-            "Send",
-        );
+        let placeholder = if plain_chat {
+            "Ask anything".to_owned()
+        } else {
+            format!("Message {}", orb.title)
+        };
+        let composer = view.composer(talk, COMPOSER, &placeholder, &state.draft, "Send");
         if busy {
             view.stop(composer, "Stop");
         }
     }
     if state.panel {
-        panel::draw(&mut view, state, &orb);
+        panel::draw(&mut view, state, &orb, plain_chat.then_some(chat_title));
     }
     view.into_nodes()
 }
@@ -848,6 +861,10 @@ pub(crate) fn handle(state: &mut State, event: Event) {
         Event::Pressed(node) if node == PILL => {
             state.panel = !state.panel;
             state.panel_notice = None;
+            if !state.panel {
+                state.routine_custom = false;
+                state.routine_schedule = None;
+            }
         }
         Event::Pressed(node) if node.starts_with(RUN_CARD) => {
             state.run = Some(node[RUN_CARD.len()..].to_owned());
