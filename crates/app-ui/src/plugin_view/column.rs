@@ -10,8 +10,8 @@ use crate::{
     common::{NodeBounds, mix},
     icons,
     theme::{
-        BODY_SIZE, HAIRLINE, ICON_SMALL, ICON_XS, Palette, SPACE_4, SUPPORTING_SIZE, TITLE_SIZE,
-        Weight, control_radius, control_sm_radius, font, pill,
+        BODY_SIZE, HAIRLINE, ICON_SMALL, ICON_XS, Palette, SPACE_4, SPACE_8, SPACE_12,
+        SUPPORTING_SIZE, TITLE_SIZE, Weight, control_radius, control_sm_radius, font, margin, pill,
     },
 };
 
@@ -67,7 +67,17 @@ pub(super) fn section(
             .accessibility_label(title);
         ui.bounded_scope(builder, |ui| {
             ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_tight;
-            children(ui, &node.children, kit);
+            if kit.side {
+                crate::common::section_card(ui.ctx())
+                    .inner_margin(margin(SPACE_12))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.spacing_mut().item_spacing.y = SPACE_8;
+                        children(ui, &node.children, kit);
+                    });
+            } else {
+                children(ui, &node.children, kit);
+            }
         });
     }
 }

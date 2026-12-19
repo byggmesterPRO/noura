@@ -13,7 +13,9 @@ use egui::{
 };
 
 use super::Kit;
-use crate::theme::{HAIRLINE, SPACE_12, SPACE_16};
+use crate::theme::{
+    HAIRLINE, SPACE_4, SPACE_8, SPACE_12, SPACE_16, SUBHEADING_SIZE, margin, margin_xy,
+};
 use crate::{
     common::{NodeBounds, mix},
     theme::{BODY_SIZE, Palette, Weight, font, pill as pill_radius},
@@ -23,7 +25,7 @@ use crate::{
 pub(crate) const SMALL: f32 = 9.0;
 
 /// The radius of a large avatar.
-const LARGE: f32 = 36.0;
+const LARGE: f32 = 28.0;
 
 /// The room around a side panel's contents.
 const SIDE_MARGIN: f32 = SPACE_16;
@@ -125,7 +127,7 @@ pub(crate) fn paint(ui: &Ui, center: Pos2, radius: f32, avatar: &PluginAvatar, n
 /// Screen readers skip it: the name under it says who it is.
 pub(super) fn large(ui: &mut Ui, avatar: &PluginAvatar) {
     let width = ui.available_width();
-    let (_, rect) = ui.allocate_space(vec2(width, LARGE * 2.0 + 8.0));
+    let (_, rect) = ui.allocate_space(vec2(width, LARGE * 2.0 + SPACE_4));
     if ui.is_rect_visible(rect) {
         paint(ui, rect.center(), LARGE, avatar, None);
     }
@@ -186,6 +188,11 @@ pub(super) fn pill(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         } else {
             (palette.control, palette.border)
         };
+        if !response.is_pointer_button_down_on() && !response.hovered() && !*open {
+            let shadow =
+                crate::theme::surface_shadow(ui.visuals().dark_mode).as_shape(rect, pill_radius());
+            painter.add(shadow);
+        }
         painter.rect_filled(rect, pill_radius(), fill);
         painter.rect_stroke(
             rect,
@@ -284,14 +291,142 @@ pub(super) fn page_with_side_panel(
                         .accessibility_label(label);
                     ui.push_id(&side.id, |ui| {
                         ui.bounded_scope(builder, |ui| {
-                            ui.spacing_mut().item_spacing.y = SPACE_12;
+                            ui.spacing_mut().item_spacing.y = SPACE_16;
                             let side_before = std::mem::replace(&mut kit.side, true);
-                            super::children(ui, &side.children, kit);
+                            side_panel_children(ui, &side.children, kit);
                             kit.side = side_before;
                         });
                     });
                 });
         });
+}
+
+/// Whether `node` belongs inside the side panel's grouped settings card.
+fn is_side_setting(node: &ViewNode) -> bool {
+    matches!(
+        node.kind,
+        ViewKind::GroupedPicker { .. }
+            | ViewKind::Input {
+                value: app_core::InputValue::Choice(_),
+                ..
+            }
+            | ViewKind::Host(app_core::HostKind::OrbCapabilities(_))
+    )
+}
+
+/// A full-width hairline divider separating rows inside a side panel card.
+fn side_divider(ui: &mut Ui) {
+    let palette = Palette::of(ui.ctx());
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HAIRLINE), Sense::hover());
+    ui.painter().hline(
+        rect.x_range(),
+        rect.center().y,
+        Stroke::new(HAIRLINE, palette.border),
+    );
+}
+
+/// Lay out a side panel's nodes as a centered header, a single card for
+/// contiguous settings, and elevated cards under section headings.
+fn side_panel_children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
+    let mut index = 0;
+    while index < nodes.len() {
+        if let ViewKind::Avatar(avatar) = &nodes[index].kind {
+            let mut consumed = 1;
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = SPACE_8;
+                large(ui, avatar);
+                if let Some(next) = nodes.get(index + 1) {
+                    match &next.kind {
+                        ViewKind::Heading {
+                            level: app_core::HeadingLevel::Section,
+                            text,
+                            detail: None,
+                            icon: None,
+                        } if next.children.is_empty() => {
+                            let builder = UiBuilder::new()
+                                .accessibility_role(Role::Heading)
+                                .accessibility_label(text);
+                            ui.bounded_scope(builder, |ui| {
+                                ui.vertical_centered(|ui| {
+                                    ui.label(
+                                        egui::RichText::new(text)
+                                            .font(font(ui.ctx(), SUBHEADING_SIZE, Weight::Semibold))
+                                            .color(Palette::of(ui.ctx()).foreground),
+                                    );
+                                });
+                            });
+                            consumed = 2;
+                        }
+                        ViewKind::Editable {
+                            style: app_core::EditableStyle::Title,
+                            ..
+                        } => {
+                            super::node(ui, next, kit);
+                            consumed = 2;
+                        }
+                        _ => {}
+                    }
+                }
+            });
+            index += consumed;
+            continue;
+        }
+        if is_side_setting(&nodes[index]) {
+            let mut end = index + 1;
+            while end < nodes.len() && is_side_setting(&nodes[end]) {
+                end += 1;
+            }
+            crate::common::section_card(ui.ctx())
+                .inner_margin(margin_xy(SPACE_16, SPACE_12))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = SPACE_8;
+                    for (pos, child) in nodes[index..end].iter().enumerate() {
+                        if pos > 0 {
+                            side_divider(ui);
+                        }
+                        super::node(ui, child, kit);
+                    }
+                });
+            index = end;
+            continue;
+        }
+        if matches!(
+            nodes[index].kind,
+            ViewKind::Heading {
+                level: app_core::HeadingLevel::Section,
+                ..
+            }
+        ) {
+            let mut end = index + 1;
+            while end < nodes.len()
+                && !matches!(
+                    nodes[end].kind,
+                    ViewKind::Heading { .. } | ViewKind::Section { .. } | ViewKind::Avatar(_)
+                )
+                && !is_side_setting(&nodes[end])
+            {
+                end += 1;
+            }
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = SPACE_8;
+                super::node(ui, &nodes[index], kit);
+                if index + 1 < end {
+                    crate::common::section_card(ui.ctx())
+                        .inner_margin(margin(SPACE_12))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.spacing_mut().item_spacing.y = SPACE_8;
+                            super::children(ui, &nodes[index + 1..end], kit);
+                        });
+                }
+            });
+            index = end;
+            continue;
+        }
+        super::node(ui, &nodes[index], kit);
+        index += 1;
+    }
 }
 
 #[cfg(test)]

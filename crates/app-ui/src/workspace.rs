@@ -22,9 +22,9 @@ use crate::{
     tab_bar::{self},
     theme::{
         HAIRLINE, ICON, ICON_SMALL, Palette, RAIL_ITEM, RAIL_WIDTH, ROW_HEIGHT, SIDEBAR_SIZE,
-        SPACE_0, SPACE_4, SPACE_6, SPACE_8, SPACE_16, SPACE_24, SUPPORTING_SIZE, TITLE_BAR_HEIGHT,
-        TITLE_BUTTON, TITLE_SIZE, Weight, centered, control_radius, control_sm_radius, font,
-        margin,
+        SPACE_0, SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SUPPORTING_SIZE,
+        TITLE_BAR_HEIGHT, TITLE_BUTTON, TITLE_SIZE, Weight, centered, control_radius,
+        control_sm_radius, font, margin, margin_xy,
     },
     tree,
 };
@@ -73,16 +73,16 @@ pub(crate) struct RowPlaces {
 
 /// Place the sidebar toggle, the universal New button, and the tabs in `row`.
 /// The toggle stays anchored at `start`. With the sidebar shown, `zone_end` is
-/// where the sidebar ends, New sits right-aligned inside the sidebar's top edge
-/// at `zone_end - SPACE_8 - TITLE_BUTTON`, and tabs start `SPACE_8` after
-/// `zone_end`; with the sidebar hidden, New sits `SPACE_4` after the toggle
-/// and tabs start `SPACE_8` after New.
+/// where the sidebar ends, New sits right-aligned at `zone_end - SPACE_4 - TITLE_BUTTON`
+/// so its centered 16 px icon edge aligns flush with the Search bar at `zone_end - SPACE_12`,
+/// and tabs start `SPACE_8` after `zone_end`; with the sidebar hidden, New sits
+/// `SPACE_4` after the toggle and tabs start `SPACE_8` after New.
 pub(crate) fn row_places(row: Rect, start: f32, zone_end: Option<f32>) -> RowPlaces {
     let top = row.top() + centered(TITLE_BAR_HEIGHT, TITLE_BUTTON);
     let toggle = Rect::from_min_size(pos2(start, top), vec2(TITLE_BUTTON, TITLE_BUTTON));
     let (new_left, tabs) = match zone_end {
         Some(end) => (
-            (end - SPACE_8 - TITLE_BUTTON).max(toggle.right() + SPACE_4),
+            (end - SPACE_4 - TITLE_BUTTON).max(toggle.right() + SPACE_4),
             end + SPACE_8,
         ),
         None => {
@@ -329,7 +329,7 @@ fn sidebar(state: &mut NouraUi, ui: &mut Ui) {
             ui.set_panel_bounds();
             let rect = ui.max_rect();
             Frame::new()
-                .inner_margin(margin(crate::theme::spacing(ui.ctx()).inset_row))
+                .inner_margin(margin_xy(SPACE_12, SPACE_8))
                 .show(ui, |ui| {
                     sidebar_search_bar(ui, &mut state.app);
                     let files = state.app.sidebar_shows_files(&state.plugin_frame);
@@ -359,11 +359,7 @@ fn sidebar_search_bar(ui: &mut Ui, app: &mut app_core::App) {
         .map(|shortcut| crate::keys::shortcut_text(&shortcut, app.platform()));
     let prev_y = ui.spacing().item_spacing.y;
     ui.spacing_mut().item_spacing.y = SPACE_0;
-    let (_, slot) = ui.allocate_space(vec2(ui.available_width(), TITLE_BUTTON));
-    let rect = Rect::from_min_size(
-        pos2(slot.left(), slot.top() + centered(TITLE_BUTTON, ROW_HEIGHT)),
-        vec2(slot.width(), ROW_HEIGHT),
-    );
+    let (_, rect) = ui.allocate_space(vec2(ui.available_width(), ROW_HEIGHT));
     ui.add_space(SPACE_8);
     ui.spacing_mut().item_spacing.y = prev_y;
 

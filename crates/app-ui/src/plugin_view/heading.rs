@@ -81,16 +81,18 @@ pub(super) fn heading(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             }
             // A heading in a popover is its title, as large as an
             // editable title. Every page header shares LARGE_TITLE_SIZE.
-            let (size, weight) = if kit.in_popover {
-                (SUBHEADING_SIZE, Weight::Semibold)
+            let (size, weight, color) = if kit.in_popover {
+                (SUBHEADING_SIZE, Weight::Semibold, palette.foreground)
             } else if period {
-                (PERIOD_TITLE_SIZE, Weight::Semibold)
+                (PERIOD_TITLE_SIZE, Weight::Semibold, palette.foreground)
             } else if page {
-                (LARGE_TITLE_SIZE, Weight::Semibold)
+                (LARGE_TITLE_SIZE, Weight::Semibold, palette.foreground)
+            } else if kit.side && *level == HeadingLevel::Section {
+                (SUPPORTING_SIZE, Weight::Medium, palette.muted_foreground)
             } else {
-                (BODY_SIZE, Weight::Medium)
+                (BODY_SIZE, Weight::Medium, palette.foreground)
             };
-            let title = themed_text(ui.ctx(), text, size, weight).color(palette.foreground);
+            let title = themed_text(ui.ctx(), text, size, weight).color(color);
             if *level == HeadingLevel::Page {
                 // Measure the title + optional detail so the trailing buttons
                 // center vertically against the whole block.

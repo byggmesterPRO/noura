@@ -76,14 +76,22 @@ pub(super) fn editable(
     // The fill goes under the text, so it takes its place before the field.
     let fill = ui.painter().add(Shape::Noop);
     let (field, margin) = match style {
-        EditableStyle::Title => (
-            TextEdit::singleline(&mut draft.text).font(font(
+        EditableStyle::Title => {
+            let edit = TextEdit::singleline(&mut draft.text).font(font(
                 ui.ctx(),
                 SUBHEADING_SIZE,
                 Weight::Semibold,
-            )),
-            margin_xy(SPACE_6, SPACE_4), // half-step: a title field's padding
-        ),
+            ));
+            let edit = if kit.side {
+                edit.align(egui::Align2::CENTER_CENTER)
+            } else {
+                edit
+            };
+            (
+                edit,
+                margin_xy(SPACE_6, SPACE_4), // half-step: a title field's padding
+            )
+        }
         EditableStyle::Line => (
             TextEdit::singleline(&mut draft.text).font(FontId::proportional(BODY_SIZE)),
             // Its icon sits where a chip's mark does, and its text where a

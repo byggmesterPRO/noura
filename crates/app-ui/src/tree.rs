@@ -190,13 +190,16 @@ fn header(ui: &mut Ui, app: &mut App) -> bool {
     .inner
 }
 
+/// Height of the Files section heading, matching plugin sidebar headers.
+const SECTION_HEIGHT: f32 = 24.0;
+
 /// The Files heading: a button that folds and unfolds the section.
 /// Returns whether the section is folded.
 fn section_heading(ui: &mut Ui, app: &mut App, width: f32) -> bool {
     let title = "Files";
     let collapsed = app.is_section_collapsed(FILES_SECTION);
     let palette = Palette::of(ui.ctx());
-    let (rect, response) = ui.allocate_exact_size(vec2(width, ROW_HEIGHT), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(width, SECTION_HEIGHT), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, title));
     ui.ctx()
         .accesskit_node_builder(response.id, |node| node.set_expanded(!collapsed));
@@ -222,7 +225,7 @@ fn section_heading(ui: &mut Ui, app: &mut App, width: f32) -> bool {
         } else {
             icons::CARET_DOWN
         };
-        let color = palette.foreground.gamma_multiply(0.7);
+        let color = palette.muted_foreground;
         // The caret sits a row's inset in, and the title just after it.
         let inset = crate::theme::spacing(ui.ctx()).inset_row;
         let caret_rect = Rect::from_min_size(
@@ -245,7 +248,7 @@ fn section_heading(ui: &mut Ui, app: &mut App, width: f32) -> bool {
 }
 
 /// The size of the header's buttons.
-const ICON_SIZE: f32 = 28.0;
+const ICON_SIZE: f32 = 24.0;
 
 /// A small button that shows an icon and names itself for screen readers
 /// and in its tooltip.
@@ -287,8 +290,8 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TreeView) {
     if header(ui, app) {
         return;
     }
-    // The heading sits on its rows like one of them.
-    ui.add_space(-ui.spacing().item_spacing.y);
+    // Keep the heading a tight step above its rows.
+    ui.add_space(-ui.spacing().item_spacing.y + crate::theme::spacing(ui.ctx()).gap_tight);
     follow_rename(app, view);
 
     // The tree has the keyboard when one of last frame's rows has focus, or

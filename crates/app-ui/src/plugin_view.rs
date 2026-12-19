@@ -118,8 +118,11 @@ fn sidebar_section_id(kit: &Kit<'_>, list_id: &str) -> Id {
     Id::unique(("sidebar-section", kit.window, kit.place, list_id))
 }
 
+/// Height of a collapsible section header in the sidebar.
+const SIDEBAR_HEADER_HEIGHT: f32 = 24.0;
+
 /// A collapsible title over a group in the sidebar, matching the Files
-/// section header: 12 px medium in the faded foreground after a caret.
+/// section header: 12 px medium in the muted foreground after a caret.
 /// Returns whether the section is expanded.
 fn sidebar_label(ui: &mut Ui, id: Id, text: &str) -> bool {
     let mut open = ui
@@ -129,7 +132,7 @@ fn sidebar_label(ui: &mut Ui, id: Id, text: &str) -> bool {
     let palette = Palette::of(ui.ctx());
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(
-        egui::vec2(width, crate::tree::ROW_HEIGHT),
+        egui::vec2(width, SIDEBAR_HEADER_HEIGHT),
         egui::Sense::click(),
     );
     if response.clicked() {
@@ -159,7 +162,7 @@ fn sidebar_label(ui: &mut Ui, id: Id, text: &str) -> bool {
         } else {
             crate::icons::CARET_RIGHT
         };
-        let color = palette.foreground.gamma_multiply(0.7);
+        let color = palette.muted_foreground;
         let inset = crate::theme::spacing(ui.ctx()).inset_row;
         let caret_rect = egui::Rect::from_min_size(
             egui::pos2(rect.left() + inset, rect.center().y - ICON_XS / 2.0),
@@ -177,9 +180,6 @@ fn sidebar_label(ui: &mut Ui, id: Id, text: &str) -> bool {
             ),
             color,
         );
-    }
-    if open {
-        ui.add_space(-ui.spacing().item_spacing.y);
     }
     open
 }
@@ -473,8 +473,11 @@ fn inline(node: &ViewNode) -> bool {
 /// cleanly on its own line with its label).
 fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
     let settings = matches!(kit.place, Place::Settings(_));
+    let sidebar = matches!(kit.place, Place::Sidebar(_));
     if settings {
         ui.spacing_mut().item_spacing.y = SPACE_16;
+    } else if sidebar {
+        ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_tight;
     }
     let mut index = 0;
     while index < nodes.len() {
@@ -495,7 +498,6 @@ fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
             });
             index += run;
         } else {
-            let sidebar = matches!(kit.place, Place::Sidebar(_));
             // In the sidebar, text over a list titles it, and a list that
             // no text titles shows its own label as its title, as the
             // legacy sidebar's Views and Folders did.
@@ -505,6 +507,9 @@ fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
             );
             match &nodes[index].kind {
                 ViewKind::Text(text) if sidebar && list_next => {
+                    if index > 0 {
+                        ui.add_space(SPACE_12);
+                    }
                     let list = &nodes[index + 1];
                     let id = sidebar_section_id(kit, &list.id);
                     let open = ui
@@ -526,6 +531,9 @@ fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
                         [only] if matches!(&only.kind, ViewKind::Item { label: item, .. } if item == label)
                     );
                     let open = if sidebar && !named_by_item {
+                        if index > 0 {
+                            ui.add_space(SPACE_12);
+                        }
                         let list = &nodes[index];
                         let id = sidebar_section_id(kit, &list.id);
                         ui.push_id(("sidebar-section", &list.id), |ui| {

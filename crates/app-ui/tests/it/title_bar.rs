@@ -348,8 +348,10 @@ fn toggle_and_tabs_follow_the_sidebar() {
     let follows = |harness: &Ui, zone_end: f32| {
         let toggle = rect_of(harness, Role::Button, "Hide sidebar");
         let new_btn = rect_of(harness, Role::Button, "New");
+        let search = rect_of(harness, Role::Button, "Search");
         assert_eq!(toggle.left(), 8.0, "{zone_end}");
-        assert_eq!(new_btn.right(), zone_end - 8.0, "{zone_end}");
+        assert_eq!(new_btn.right(), zone_end - 4.0, "{zone_end}");
+        assert_eq!(new_btn.center().x + 8.0, search.right(), "{zone_end}");
         let back = rect_of(harness, Role::Button, "Back");
         assert_eq!(back.left(), zone_end + 8.0, "{zone_end}");
     };
@@ -404,8 +406,8 @@ fn sidebar_has_no_bottom_row() {
     let settings = rect_of(&harness, Role::Button, "Settings");
     assert!(switcher_rect.right() <= 48.0 && settings.right() <= 48.0);
     let search = rect_of(&harness, Role::Button, "Search");
-    // The 28 px search bar centers inside its 32 px slot, 8 px under the row.
-    assert_eq!(search.top(), ROW + 8.0 + 2.0);
+    // The 28 px search bar sits 8 px under the row.
+    assert_eq!(search.top(), ROW + 8.0);
     assert!(search.left() > 48.0 && search.right() <= 48.0 + 224.0);
 }
 

@@ -237,7 +237,7 @@ pub(super) fn setting(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         ui.label(
             RichText::new(label)
                 .size(crate::theme::BODY_SIZE)
-                .color(palette.muted_foreground),
+                .color(palette.foreground),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             picker_at(
@@ -245,7 +245,7 @@ pub(super) fn setting(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                 node,
                 kit,
                 egui::RectAlign::BOTTOM_END,
-                common::Variant::Ghost,
+                common::Variant::Secondary,
             );
         });
     });

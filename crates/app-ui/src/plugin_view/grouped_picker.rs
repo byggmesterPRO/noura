@@ -22,7 +22,7 @@ use egui::{
 
 use super::Kit;
 use crate::theme::{
-    SPACE_4, SPACE_6, SPACE_8, control_radius, control_sm_radius, margin, popover_frame,
+    HAIRLINE, SPACE_4, SPACE_6, SPACE_8, control_radius, control_sm_radius, margin, popover_frame,
 };
 use crate::{
     common::{self, NodeBounds, mix},
@@ -124,7 +124,7 @@ pub(super) fn grouped_picker(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         ui.label(
             egui::RichText::new(label.as_str())
                 .size(BODY_SIZE)
-                .color(palette.muted_foreground),
+                .color(palette.foreground),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             picker(ui, node, &parts, kit, RectAlign::BOTTOM_END);
@@ -151,7 +151,11 @@ fn picker(ui: &mut Ui, node: &ViewNode, parts: &Parts, kit: &mut Kit, align: Rec
             .flat_map(|section| &section.options)
             .find(|option| option.id == chosen)
     });
-    let response = trigger(ui, current.map_or(parts.label, |option| option.label));
+    let response = trigger(
+        ui,
+        current.map_or(parts.label, |option| option.label),
+        kit.side,
+    );
     let value = current.map(|option| option.label.to_owned());
     let spoken = parts.label.to_owned();
     let expanded = state.is_some() != response.clicked();
@@ -231,9 +235,9 @@ fn first_chosen(parts: &Parts) -> usize {
 }
 
 /// The button: the chosen option's label, or the picker's, then a caret
-/// that says it opens a popup. It fills on hover, as a ghost button does,
-/// and cuts a long label short to fit its row.
-fn trigger(ui: &mut Ui, text: &str) -> Response {
+/// that says it opens a popup. In a side panel it renders as a bordered
+/// secondary control; elsewhere it fills on hover as a ghost button.
+fn trigger(ui: &mut Ui, text: &str, bordered: bool) -> Response {
     let palette = Palette::of(ui.ctx());
     let (pad, caret, gap) = (12.0, ICON_XS, 6.0);
     let room = (ui.available_width() - pad * 2.0 - caret - gap).max(24.0);
@@ -243,16 +247,36 @@ fn trigger(ui: &mut Ui, text: &str) -> Response {
     response.widget_info(|| WidgetInfo::labeled(Role::ComboBox, true, text));
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        if response.has_focus() {
-            common::focus_ring(painter, rect, control_sm_radius(), &palette);
-        }
-        if response.hovered() || response.is_pointer_button_down_on() {
-            let fill = if response.is_pointer_button_down_on() {
+        let pressed = response.is_pointer_button_down_on();
+        let hovered = response.hovered();
+        if bordered {
+            let (fill, border) = if pressed {
+                (
+                    mix(palette.control_hover, palette.foreground, 0.08),
+                    mix(palette.border, palette.foreground, 0.14),
+                )
+            } else if hovered {
+                (palette.control_hover, palette.border)
+            } else {
+                (palette.control, palette.border)
+            };
+            painter.rect_filled(rect, control_sm_radius(), fill);
+            painter.rect_stroke(
+                rect,
+                control_sm_radius(),
+                egui::Stroke::new(HAIRLINE, border),
+                egui::StrokeKind::Inside,
+            );
+        } else if hovered || pressed {
+            let fill = if pressed {
                 mix(palette.accent, palette.foreground, 0.05)
             } else {
                 palette.accent
             };
             painter.rect_filled(rect, control_sm_radius(), fill);
+        }
+        if response.has_focus() {
+            common::focus_ring(painter, rect, control_sm_radius(), &palette);
         }
         let at = pos2(rect.left() + pad, rect.center().y - galley.size().y / 2.0);
         painter.galley(at, galley, palette.foreground);

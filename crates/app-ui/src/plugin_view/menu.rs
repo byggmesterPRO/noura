@@ -4,15 +4,20 @@
 
 use app_core::{PluginEvent, ViewKind, ViewNode};
 use egui::{
-    Align, Event, Key, Layout, Modifiers, Popup, PopupKind, Pos2, Response, Stroke, Ui,
-    accesskit::HasPopup,
+    Align, Align2, Event, Key, Layout, Modifiers, Popup, PopupKind, Pos2, Rect, Response, Sense,
+    Stroke, Ui, WidgetInfo,
+    accesskit::{HasPopup, Role},
+    pos2, vec2,
 };
 
 use super::Kit;
 use crate::{
     common::{Btn, Size, Variant},
     icons,
-    theme::{HAIRLINE, Palette, SUPPORTING_SIZE, control_sm_radius, popover_frame},
+    theme::{
+        BODY_SIZE, HAIRLINE, ICON_SMALL, Palette, SPACE_8, SUPPORTING_SIZE, Weight,
+        control_sm_radius, font, popover_frame,
+    },
 };
 
 /// What happened to an open menu this frame.
@@ -231,17 +236,7 @@ pub(super) fn styled_button_with_width(
         .show(ui),
         (Look::Quiet, _) => quiet_link(ui, label),
         (Look::Small, _) => sized(Btn::new(label).size(Size::Sm), width).show(ui),
-        (Look::Sidebar, _) => {
-            let button = Btn::new(label)
-                .variant(Variant::Ghost)
-                .size(Size::Sm)
-                .width(ui.available_width());
-            if creates {
-                button.icon(icons::PLUS).show(ui)
-            } else {
-                button.show(ui)
-            }
-        }
+        (Look::Sidebar, _) => sidebar_action_button(ui, label, creates),
     };
     let menu = node
         .children
@@ -301,6 +296,71 @@ pub(super) fn styled_button_with_width(
 
 /// A link-like button in 12 px muted text that turns the foreground color
 /// and underlines on hover, as the legacy section links did.
+/// A sidebar action row aligned with list rows and section headers:
+/// 28 px tall, muted at rest, brightening on hover, with an 8 px row inset.
+fn sidebar_action_button(ui: &mut Ui, label: &str, creates: bool) -> Response {
+    let palette = Palette::of(ui.ctx());
+    let (rect, response) = ui.allocate_exact_size(
+        vec2(ui.available_width(), crate::tree::ROW_HEIGHT),
+        Sense::click(),
+    );
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let corner = control_sm_radius();
+        let pressed = response.is_pointer_button_down_on();
+        let hovered = response.hovered();
+        if pressed {
+            painter.rect_filled(
+                rect,
+                corner,
+                crate::common::mix(palette.sidebar_accent, palette.foreground, 0.05),
+            );
+        } else if hovered {
+            painter.rect_filled(rect, corner, palette.sidebar_accent);
+        }
+        if response.has_focus() {
+            crate::common::focus_ring(painter, rect, corner, &palette);
+        }
+        let color = if hovered || pressed {
+            palette.foreground
+        } else {
+            palette.muted_foreground
+        };
+        let inset = crate::theme::spacing(ui.ctx()).inset_row;
+        let text_left = if creates {
+            let icon_rect = Rect::from_min_size(
+                pos2(rect.left() + inset, rect.center().y - ICON_SMALL / 2.0),
+                vec2(ICON_SMALL, ICON_SMALL),
+            );
+            icons::paint(painter, icons::PLUS, icon_rect, color, false);
+            icon_rect.right() + SPACE_8
+        } else {
+            rect.left() + inset
+        };
+        let room = (rect.right() - inset - text_left).max(0.0);
+        let galley = egui::WidgetText::from(egui::RichText::new(label).font(font(
+            ui.ctx(),
+            BODY_SIZE,
+            Weight::Regular,
+        )))
+        .into_galley(
+            ui,
+            Some(egui::TextWrapMode::Truncate),
+            room,
+            egui::TextStyle::Button,
+        );
+        painter.galley(
+            Align2::LEFT_CENTER
+                .anchor_size(pos2(text_left, rect.center().y), galley.size())
+                .min,
+            galley,
+            color,
+        );
+    }
+    response
+}
+
 fn quiet_link(ui: &mut Ui, label: &str) -> Response {
     let palette = Palette::of(ui.ctx());
     let galley = ui.painter().layout_no_wrap(
