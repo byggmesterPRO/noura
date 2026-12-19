@@ -32,7 +32,7 @@ use crate::{
 const NAME_LINE: f32 = 24.0;
 
 /// How wide the properties panel starts.
-const PROPERTIES_WIDTH: f32 = 260.0;
+const PROPERTIES_WIDTH: f32 = 264.0;
 
 /// The editors of the notes open in tabs.
 #[derive(Default)]

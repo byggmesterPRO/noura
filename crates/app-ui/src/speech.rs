@@ -85,7 +85,7 @@ fn models_page(app: &App, cached: Option<ModelsPage>, filter: &SpeechModelFilter
     }
 }
 
-const ROW_HEIGHT: f32 = 58.0;
+const ROW_HEIGHT: f32 = 56.0;
 const MARK: f32 = 28.0;
 const GRADE: f32 = 30.0;
 const SPEED: f32 = 40.0;

@@ -27,10 +27,10 @@ use crate::{
 };
 
 const TAB_MIN_WIDTH: f32 = 96.0;
-const TAB_MAX_WIDTH: f32 = 180.0;
+const TAB_MAX_WIDTH: f32 = 168.0;
 /// The side of the panel bar's icon buttons, as the title bar row's.
 const ICON_BTN_SIZE: f32 = crate::theme::TITLE_BUTTON;
-const INNER_MENU_WIDTH: f32 = 204.0;
+const INNER_MENU_WIDTH: f32 = 208.0;
 
 /// UI state remembered by the docked right side panel between frames.
 #[derive(Default)]

@@ -44,7 +44,7 @@ const THUMBNAILS_WIDTH: f32 = THUMBNAIL_WIDTH + 32.0;
 const ZOOM_LABEL_WIDTH: f32 = 48.0;
 
 /// Width of the PDF search field, including its leading icon and clear button.
-const SEARCH_WIDTH: f32 = 172.0;
+const SEARCH_WIDTH: f32 = 176.0;
 
 /// Width of the locked-PDF password card.
 const LOCKED_CARD_WIDTH: f32 = 320.0;

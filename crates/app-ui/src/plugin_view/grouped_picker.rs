@@ -31,7 +31,7 @@ use crate::{
 };
 
 /// How wide the popup is, its frame included.
-const WIDTH: f32 = 300.0;
+const WIDTH: f32 = 304.0;
 
 /// The tallest the options grow before they scroll.
 const LIST_HEIGHT: f32 = 320.0;

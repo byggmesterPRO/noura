@@ -15,7 +15,7 @@ use crate::{
     common::{Btn, Size, Variant},
     icons,
     theme::{
-        BODY_SIZE, HAIRLINE, ICON_SMALL, Palette, SPACE_8, SUPPORTING_SIZE, Weight,
+        HAIRLINE, ICON_SMALL, Palette, SIDEBAR_SIZE, SPACE_8, SUPPORTING_SIZE, Weight,
         control_sm_radius, font, popover_frame,
     },
 };
@@ -341,7 +341,7 @@ fn sidebar_action_button(ui: &mut Ui, label: &str, creates: bool) -> Response {
         let room = (rect.right() - inset - text_left).max(0.0);
         let galley = egui::WidgetText::from(egui::RichText::new(label).font(font(
             ui.ctx(),
-            BODY_SIZE,
+            SIDEBAR_SIZE,
             Weight::Regular,
         )))
         .into_galley(

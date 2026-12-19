@@ -31,7 +31,7 @@ use crate::theme::{SPACE_8, SPACE_16};
 const COLUMN_WIDTH: f32 = 264.0;
 const COLUMN_GAP: f32 = SPACE_16;
 /// The height of a column's header.
-const HEADER_HEIGHT: f32 = 42.0;
+const HEADER_HEIGHT: f32 = 40.0;
 /// The space inside a column around its cards, and between cards.
 const PADDING: f32 = SPACE_8;
 const CARD_GAP: f32 = SPACE_8;

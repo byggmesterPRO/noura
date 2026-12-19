@@ -65,8 +65,8 @@ const MIN_WEEK_HEIGHT: f32 = DAY_NUMBER_HEIGHT + 2.0 * (MONTH_ENTRY_HEIGHT + ENT
 const MIN_ALL_DAY_HEIGHT: f32 = 32.0;
 /// The height of an entry in a month, and of one in a week's or a day's
 /// all-day row, and the space between entries.
-const MONTH_ENTRY_HEIGHT: f32 = 18.0;
-const ENTRY_HEIGHT: f32 = 22.0;
+const MONTH_ENTRY_HEIGHT: f32 = 20.0;
+const ENTRY_HEIGHT: f32 = 24.0;
 const ENTRY_GAP: f32 = Spacing::DESKTOP.gap_tight;
 /// The least a timed entry is tall in a week or a day.
 const MIN_TIMED_HEIGHT: f32 = 24.0;

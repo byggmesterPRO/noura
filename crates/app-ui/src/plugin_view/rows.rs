@@ -1255,17 +1255,18 @@ fn paint_row(
         });
         let count_width = count.as_ref().map_or(0.0, |galley| galley.size().x + 12.0)
             + if row.status.is_some() { 16.0 } else { 0.0 };
-        let start = if row.leads() { 32.0 } else { 12.0 };
+        let inset = crate::theme::spacing(ui.ctx()).inset_row;
+        let start = if row.leads() { 32.0 } else { inset };
         let label = egui::WidgetText::from(egui::RichText::new(&row.label).font(font)).into_galley(
             ui,
             Some(egui::TextWrapMode::Truncate),
-            inner.width() - start - 12.0 - count_width - menu_room,
+            inner.width() - start - inset - count_width - menu_room,
             egui::TextStyle::Small,
         );
         let at = Align2::LEFT_CENTER
             .anchor_size(pos2(inner.left() + start, rect.center().y), label.size());
         painter.galley(at.min, label, palette.foreground);
-        let mut end = inner.right() - 8.0 - menu_room;
+        let mut end = inner.right() - inset - menu_room;
         if let Some(status) = &row.status {
             status_dot(ui, pos2(end - 4.0, rect.center().y), status);
             end -= 16.0;

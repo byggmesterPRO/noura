@@ -28,7 +28,7 @@ use crate::common::NodeBounds;
 use crate::theme::{HAIRLINE, Palette, SPACE_16, Spacing, margin, popover_frame};
 
 /// The popover's width.
-const WIDTH: f32 = 300.0;
+const WIDTH: f32 = 304.0;
 /// How far the arrow reaches from the popover's edge, and half its base.
 const ARROW: f32 = 8.0;
 const ARROW_HALF: f32 = 9.0;
@@ -253,7 +253,7 @@ mod tests {
     use super::*;
 
     const BOUNDS: Rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(1200.0, 800.0));
-    const SIZE: Vec2 = vec2(300.0, 200.0);
+    const SIZE: Vec2 = vec2(304.0, 200.0);
 
     #[test]
     fn a_popover_sits_on_the_anchors_right_when_there_is_room() {
