@@ -66,20 +66,13 @@ fn click(harness: &mut Ui, label: &str) {
     harness.run();
 }
 
-/// Click a button in the sidebar tree header (to the left of the Document
-/// region, so a matching action in the Files page header doesn't collide).
-fn click_header(harness: &mut Ui, label: &str) {
-    let doc_left = harness
-        .get_by_role_and_label(Role::Region, "Document")
-        .rect()
-        .left();
+/// Create a new note through the sidebar's universal New menu.
+fn click_new_note(harness: &mut Ui) {
+    harness.get_by_role_and_label(Role::Button, "New").click();
+    harness.run();
     harness
-        .get_all_by_role(Role::Button)
-        .find(|node| {
-            node.accesskit_node().label().as_deref() == Some(label)
-                && node.rect().right() <= doc_left
-        })
-        .unwrap_or_else(|| panic!("no sidebar header button labeled {label}"))
+        .get_by_role_and_label(Role::Menu, "New")
+        .get_by_role_and_label(Role::MenuItem, "Note")
         .click();
     harness.run();
 }
@@ -109,7 +102,17 @@ fn the_header_creates_a_note_that_opens_and_a_folder_you_name_in_place() {
     let folder = parent.path().join("Garden");
     let mut harness = opened(app_data.path(), &folder);
 
-    click_header(&mut harness, "New note");
+    // The Files section header keeps New folder and Collapse all without a
+    // redundant inline New note button.
+    let doc_left = harness
+        .get_by_role_and_label(Role::Region, "Document")
+        .rect()
+        .left();
+    assert!(harness.get_all_by_role(Role::Button).all(|node| {
+        !(node.accesskit_node().label().as_deref() == Some("New note")
+            && node.rect().right() <= doc_left)
+    }));
+    click_new_note(&mut harness);
 
     assert!(folder.join("Untitled.md").is_file());
     assert_eq!(rows(&harness), ["Docs", "Readme", "Todo", "Untitled"]);
@@ -157,7 +160,7 @@ fn a_new_or_renamed_row_stays_current_once_the_files_are_listed_again() {
             .and_then(|node| node.accesskit_node().label())
     };
 
-    click_header(&mut harness, "New note");
+    click_new_note(&mut harness);
     assert_eq!(selected(&harness), ["Untitled"]);
     settle(&mut harness);
     assert_eq!(rows(&harness), ["Docs", "Readme", "Todo", "Untitled"]);

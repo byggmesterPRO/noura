@@ -169,13 +169,12 @@ fn take_input(ui: &Ui, platform: Platform) -> Vec<Input> {
     })
 }
 
-/// The Files section's heading, which folds the section, with New note,
-/// New folder and Collapse all beside it. Returns whether the section is
-/// folded.
+/// The Files section's heading, which folds the section, with New folder
+/// and Collapse all beside it. Returns whether the section is folded.
 fn header(ui: &mut Ui, app: &mut App) -> bool {
     ui.horizontal(|ui| {
         let spacing = crate::theme::spacing(ui.ctx()).gap_tight;
-        let actions = 3.0 * ICON_SIZE + 2.0 * spacing + ui.spacing().item_spacing.x;
+        let actions = 2.0 * ICON_SIZE + spacing + ui.spacing().item_spacing.x;
         let collapsed = section_heading(ui, app, (ui.available_width() - actions).max(0.0));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = spacing;
@@ -184,9 +183,6 @@ fn header(ui: &mut Ui, app: &mut App) -> bool {
             }
             if icon_button(ui, "New folder", icons::NEW_FOLDER).clicked() {
                 app.new_folder(None);
-            }
-            if icon_button(ui, "New note", icons::NEW_NOTE).clicked() {
-                app.new_note(None);
             }
         });
         collapsed
