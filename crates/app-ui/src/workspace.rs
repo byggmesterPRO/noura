@@ -456,19 +456,20 @@ fn sidebar_toggle_button(ui: &mut Ui, app: &mut app_core::App, rect: Rect) {
     let response = ui.interact(rect, Id::unique("sidebar-toggle"), Sense::click_and_drag());
     let label = if open { "Hide sidebar" } else { "Show sidebar" };
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
-    let corner = control_radius();
+    let visual = rect.shrink(SPACE_4);
+    let corner = control_sm_radius();
     let pressed = response.is_pointer_button_down_on();
     if pressed {
         ui.painter().rect_filled(
-            rect,
+            visual,
             corner,
             common::mix(palette.accent, palette.foreground, 0.05),
         );
     } else if response.hovered() {
-        ui.painter().rect_filled(rect, corner, palette.accent);
+        ui.painter().rect_filled(visual, corner, palette.accent);
     }
     if response.has_focus() && common::focus_visible(ui.ctx()) {
-        common::focus_ring(ui.painter(), rect, corner, &palette);
+        common::focus_ring(ui.painter(), visual, corner, &palette);
     }
     let color = if response.hovered() || pressed {
         palette.foreground
@@ -507,19 +508,20 @@ fn new_button(ui: &mut Ui, app: &mut app_core::App, rect: Rect) {
         node.set_has_popup(egui::accesskit::HasPopup::Menu);
         node.set_expanded(menu_open);
     });
-    let corner = control_radius();
+    let visual = rect.shrink(SPACE_4);
+    let corner = control_sm_radius();
     let pressed = response.is_pointer_button_down_on();
     if pressed {
         ui.painter().rect_filled(
-            rect,
+            visual,
             corner,
             common::mix(palette.accent, palette.foreground, 0.05),
         );
     } else if response.hovered() || menu_open {
-        ui.painter().rect_filled(rect, corner, palette.accent);
+        ui.painter().rect_filled(visual, corner, palette.accent);
     }
     if response.has_focus() && common::focus_visible(ui.ctx()) {
-        common::focus_ring(ui.painter(), rect, corner, &palette);
+        common::focus_ring(ui.painter(), visual, corner, &palette);
     }
     let color = if response.hovered() || pressed || menu_open {
         palette.foreground
@@ -1019,7 +1021,7 @@ mod tests {
         let places = row_places(row, 8.0, Some(272.0));
         assert_eq!(places.toggle.left(), 8.0);
         assert_eq!(places.toggle.size(), vec2(TITLE_BUTTON, TITLE_BUTTON));
-        assert_eq!(places.new_button.right(), 272.0 - SPACE_8);
+        assert_eq!(places.new_button.right(), 272.0 - SPACE_4);
         assert_eq!(places.new_button.size(), vec2(TITLE_BUTTON, TITLE_BUTTON));
         assert_eq!(places.tabs, 272.0 + SPACE_8);
     }

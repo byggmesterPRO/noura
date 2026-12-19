@@ -14,8 +14,7 @@ use egui::{
 };
 
 use crate::theme::{
-    HAIRLINE, SPACE_0, SPACE_4, SPACE_6, SPACE_8, SPACE_16, SPACE_24, control_radius,
-    control_sm_radius, margin,
+    HAIRLINE, SPACE_0, SPACE_4, SPACE_6, SPACE_8, SPACE_16, SPACE_24, control_sm_radius, margin,
 };
 use crate::{
     NouraUi,
@@ -58,19 +57,20 @@ pub(crate) fn toggle_button(ui: &mut Ui, app: &mut App) {
         node.set_role(Role::Button);
         node.set_label(label);
     });
-    let corner = control_radius();
+    let visual = rect.shrink(SPACE_4);
+    let corner = control_sm_radius();
     let pressed = response.is_pointer_button_down_on();
     if pressed {
         ui.painter().rect_filled(
-            rect,
+            visual,
             corner,
             common::mix(palette.accent, palette.foreground, 0.06),
         );
     } else if response.hovered() {
-        ui.painter().rect_filled(rect, corner, palette.accent);
+        ui.painter().rect_filled(visual, corner, palette.accent);
     }
     if response.has_focus() && common::focus_visible(ui.ctx()) {
-        common::focus_ring(ui.painter(), rect, corner, &palette);
+        common::focus_ring(ui.painter(), visual, corner, &palette);
     }
     let color = if open || response.hovered() || pressed {
         palette.foreground
@@ -100,22 +100,23 @@ fn menu_toggle_button(ui: &mut Ui, view: &mut SidePanelView) {
         node.set_role(Role::Button);
         node.set_label(label);
     });
-    let corner = control_radius();
+    let visual = rect.shrink(SPACE_4);
+    let corner = control_sm_radius();
     let pressed = response.is_pointer_button_down_on();
     if pressed {
         ui.painter().rect_filled(
-            rect,
+            visual,
             corner,
             common::mix(palette.accent, palette.foreground, 0.06),
         );
     } else if response.hovered() {
-        ui.painter().rect_filled(rect, corner, palette.accent);
+        ui.painter().rect_filled(visual, corner, palette.accent);
     } else if open {
         ui.painter()
-            .rect_filled(rect, corner, palette.sidebar_accent);
+            .rect_filled(visual, corner, palette.sidebar_accent);
     }
     if response.has_focus() && common::focus_visible(ui.ctx()) {
-        common::focus_ring(ui.painter(), rect, corner, &palette);
+        common::focus_ring(ui.painter(), visual, corner, &palette);
     }
     let color = if open || response.hovered() || pressed {
         palette.foreground
@@ -376,19 +377,20 @@ fn add_button(ui: &mut Ui, app: &mut App) {
         node.set_label("New side tab");
         node.set_has_popup(egui::accesskit::HasPopup::Menu);
     });
-    let corner = control_radius();
+    let visual = rect.shrink(SPACE_4);
+    let corner = control_sm_radius();
     let pressed = response.is_pointer_button_down_on();
     if pressed {
         ui.painter().rect_filled(
-            rect,
+            visual,
             corner,
             common::mix(palette.accent, palette.foreground, 0.06),
         );
     } else if response.hovered() {
-        ui.painter().rect_filled(rect, corner, palette.accent);
+        ui.painter().rect_filled(visual, corner, palette.accent);
     }
     if response.has_focus() && common::focus_visible(ui.ctx()) {
-        common::focus_ring(ui.painter(), rect, corner, &palette);
+        common::focus_ring(ui.painter(), visual, corner, &palette);
     }
     let color = if response.hovered() || pressed {
         palette.foreground

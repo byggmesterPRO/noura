@@ -31,8 +31,8 @@ use egui::{
 
 use crate::common::NodeBounds;
 use crate::theme::{
-    BODY_SIZE, HAIRLINE, ICON_SMALL, ICON_XS, Palette, ROW_HEIGHT, SPACE_0, SPACE_4, SPACE_6,
-    SPACE_12, Spacing, control_radius, control_sm_radius,
+    BODY_SIZE, HAIRLINE, ICON_SMALL, ICON_XS, Palette, ROW_HEIGHT, SPACE_0, SPACE_2, SPACE_4,
+    SPACE_6, SPACE_12, Spacing, control_radius, control_sm_radius,
 };
 
 /// The height of the tab bar.
@@ -545,20 +545,21 @@ fn nav_button(
     };
     let response = ui.interact(target, Id::unique(("tab-nav", label)), sense);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
+    let visual = target.shrink(SPACE_2); // half-step: 24 px visual box inside 28 px target
     let painter = ui.painter();
-    let corner = control_radius();
+    let corner = control_sm_radius();
     let pressed = enabled && response.is_pointer_button_down_on();
     if pressed {
         painter.rect_filled(
-            target,
+            visual,
             corner,
             crate::common::mix(palette.accent, palette.foreground, 0.06),
         );
     } else if enabled && response.hovered() {
-        painter.rect_filled(target, corner, palette.accent);
+        painter.rect_filled(visual, corner, palette.accent);
     }
     if enabled && response.has_focus() {
-        crate::common::focus_ring(painter, target, corner, palette);
+        crate::common::focus_ring(painter, visual, corner, palette);
     }
     let color = if !enabled {
         palette.muted_foreground.gamma_multiply(0.35)
@@ -594,20 +595,21 @@ fn new_tab_button(
         node.set_has_popup(egui::accesskit::HasPopup::Menu);
     });
     let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
+    let visual = target.shrink(SPACE_2); // half-step: 24 px visual box inside 28 px target
     let painter = ui.painter();
-    let corner = control_radius();
+    let corner = control_sm_radius();
     let pressed = response.is_pointer_button_down_on();
     if pressed {
         painter.rect_filled(
-            target,
+            visual,
             corner,
             crate::common::mix(palette.accent, palette.foreground, 0.06),
         );
     } else if open || response.hovered() {
-        painter.rect_filled(target, corner, palette.accent);
+        painter.rect_filled(visual, corner, palette.accent);
     }
     if response.has_focus() {
-        crate::common::focus_ring(painter, target, corner, palette);
+        crate::common::focus_ring(painter, visual, corner, palette);
     }
     let color = if open || response.hovered() || pressed {
         palette.foreground
@@ -658,20 +660,21 @@ fn list_button(
         node.set_has_popup(egui::accesskit::HasPopup::Menu);
     });
     let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
+    let visual = target.shrink(SPACE_2); // half-step: 24 px visual box inside 28 px target
     let painter = ui.painter();
-    let corner = control_radius();
+    let corner = control_sm_radius();
     let pressed = response.is_pointer_button_down_on();
     if pressed {
         painter.rect_filled(
-            target,
+            visual,
             corner,
             crate::common::mix(palette.accent, palette.foreground, 0.06),
         );
     } else if open || response.hovered() {
-        painter.rect_filled(target, corner, palette.accent);
+        painter.rect_filled(visual, corner, palette.accent);
     }
     if response.has_focus() {
-        crate::common::focus_ring(painter, target, corner, palette);
+        crate::common::focus_ring(painter, visual, corner, palette);
     }
     let color = if open || response.hovered() || pressed {
         palette.foreground
