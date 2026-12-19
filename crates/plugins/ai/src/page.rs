@@ -284,7 +284,7 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         }
     }
     if state.panel {
-        panel::draw(&mut view, state, &orb, chat.as_ref());
+        panel::draw(&mut view, state, &orb);
     }
     view.into_nodes()
 }

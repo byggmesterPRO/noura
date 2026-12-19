@@ -93,6 +93,8 @@ fn opens_on_default_orb_without_home() {
     let noura = list.get_by_role_and_label(Role::ListBoxOption, "Noura");
     assert_eq!(noura.accesskit_node().is_selected(), Some(true));
     harness.get_by_role_and_label(Role::Button, "New orb");
+    harness.get_by_role_and_label(Role::ListBox, "Chats");
+    harness.get_by_role_and_label(Role::Button, "New chat");
     harness.get_by_role_and_label(Role::Form, "Message Noura");
 }
 

@@ -3,13 +3,13 @@
 //! adds the Orbs page. The page opens on the selected Orb (defaulting to
 //! the default Orb). The sidebar lists your Orbs, the default Orb first,
 //! each with its avatar and a dot when it works, waits or failed, followed
-//! by New orb. Each Orb keeps one thread: your messages and its
-//! answers, drawn as Markdown while they stream in, its tool calls as
-//! quiet rows, and a box at the bottom to write to it, with Stop while an
-//! answer comes in. The pill with the Orb's name at the top opens its side
-//! panel: its name, the model it asks and how hard that model reasons, its
-//! recent runs and its triggers. The default Orb's plain chats are listed
-//! there, each with a menu to rename it or have it removed after 30 days.
+//! by New orb, then the default Orb's plain chats under Chats, each with a
+//! menu to rename it or have it removed after 30 days. Each Orb keeps one
+//! thread: your messages and its answers, drawn as Markdown while they
+//! stream in, its tool calls as quiet rows, and a box at the bottom to
+//! write to it, with Stop while an answer comes in. The pill with the
+//! Orb's name at the top opens its side panel: its name, the model it asks
+//! and how hard that model reasons, its recent runs and its triggers.
 //!
 //! Noura runs every answer and its tool calls itself (ADR 0010): an Orb
 //! runs the tools its file lists without asking, and a plain chat offers

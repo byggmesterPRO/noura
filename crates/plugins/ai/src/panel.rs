@@ -1,15 +1,14 @@
 //! The Orb's side panel, which the pill with its name opens: its avatar
 //! and name, the model it asks and how hard that model reasons, the
-//! switches Noura draws for what it may do, then its recent runs and its
-//! triggers. The default Orb has no file, so its name
-//! stays, and its plain chats take the place of runs and triggers, each
-//! with a menu to rename it or choose how long Noura keeps it.
+//! switches Noura draws for what it may do, then its recent runs, its
+//! triggers in plain words, and Suggested. The default Orb has no file,
+//! so its name stays; plain chats live in the sidebar under Chats.
 
 use std::collections::HashSet;
 
 use plugin_sdk::{
     EditableStyle, Event, GroupedPickerOption, PickerSection, Value, View,
-    ai::{self, Chat, Effort, Model, Orb, OrbChanges, OrbStart, OrbState, Provider, Retention},
+    ai::{self, Effort, Model, Orb, OrbChanges, OrbStart, OrbState, Provider},
     clock,
 };
 
@@ -22,24 +21,14 @@ const MODEL: &str = "orb-model";
 const EFFORT: &str = "orb-effort";
 const TRIGGERS: &str = "orb-triggers";
 const ADD_TRIGGER: &str = "add-trigger";
-const NEW_CHAT: &str = "new-chat";
 const SHOW_ALL: &str = "orb-suggestions-more";
 const START_SUGGESTION: &str = "suggestion-start:";
 const HIDE_SUGGESTION: &str = "suggestion-hide:";
 /// Opens Noura's sheet that approves what the Orb may do.
 const REVIEW: &str = "orb-review";
-pub(crate) const CHATS: &str = "chats";
-const CHAT_NAME: &str = "chat-name";
 
 /// The menu item that removes a trigger, followed by the trigger's index.
 const REMOVE_TRIGGER: &str = "remove-trigger:";
-
-/// The menu items of a chat, each followed by the chat's ID, a colon and
-/// the revision of its `chat.md` the menu showed, which the change
-/// carries: a chat that changed elsewhere since keeps that change.
-const RENAME: &str = "rename:";
-const KEEP: &str = "keep:";
-const EPHEMERAL: &str = "ephemeral:";
 
 /// How wide the panel is, in points.
 const WIDTH: u32 = 320;
@@ -169,9 +158,8 @@ fn model_sections(models: &[Model], providers: &[Provider]) -> Vec<PickerSection
     sections
 }
 
-/// Draw the panel for `orb` as the view's last node. `chat` is the plain
-/// chat the page shows for the default Orb.
-pub(crate) fn draw(view: &mut View, state: &State, orb: &Orb, chat: Option<&Chat>) {
+/// Draw the panel for `orb` as the view's last node.
+pub(crate) fn draw(view: &mut View, state: &State, orb: &Orb) {
     let panel = view.side_panel(PANEL, &orb.title, WIDTH);
     view.large_avatar(panel, "orb-avatar", look::avatar(orb));
     let default = orb.id == look::DEFAULT_ORB;
@@ -236,9 +224,7 @@ pub(crate) fn draw(view: &mut View, state: &State, orb: &Orb, chat: Option<&Chat
     if let Some(notice) = &state.panel_notice {
         view.text(panel, "panel-notice", notice);
     }
-    if default {
-        draw_chats(view, state, panel, chat);
-    } else {
+    if !default {
         draw_activity(view, panel, orb);
     }
     draw_suggestions(view, state, panel);
@@ -335,61 +321,6 @@ fn draw_activity(view: &mut View, panel: u32, orb: &Orb) {
     );
 }
 
-/// The default Orb's plain chats, the one the page shows selected, with
-/// New chat above them.
-fn draw_chats(view: &mut View, state: &State, panel: u32, shown: Option<&Chat>) {
-    let heading = view.section_heading(panel, "chats-heading", "Chats", None);
-    view.button(heading, NEW_CHAT, "New chat");
-    let chats: Vec<Chat> = ai::chats()
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|chat| chat.orb.is_none())
-        .collect();
-    if chats.is_empty() {
-        return;
-    }
-    let list = view.list(panel, CHATS, "Chats");
-    view.open_on_click(list);
-    for chat in &chats {
-        let item = view.item(list, &chat.id, &chat.title, None);
-        if state
-            .renaming
-            .as_ref()
-            .is_some_and(|(renaming, _)| renaming == &chat.id)
-        {
-            view.name_field(item, CHAT_NAME, "Chat name", &chat.title);
-        } else {
-            draw_chat_menu(view, item, chat);
-        }
-    }
-    // A new chat isn't listed until its first message goes out.
-    if let Some(shown) = shown
-        && chats.iter().any(|known| known.id == shown.id)
-    {
-        view.select(list, &shown.id);
-    }
-}
-
-/// The menu of a chat: rename it, or choose how long Noura keeps it.
-fn draw_chat_menu(view: &mut View, item: u32, chat: &Chat) {
-    let menu = view.menu(item, &format!("menu:{}", chat.id), "Chat options");
-    let item = |action: &str| format!("{action}{}:{}", chat.id, chat.revision);
-    view.menu_item(menu, &item(RENAME), "Rename", true);
-    view.separator(menu, &format!("separator:{}", chat.id));
-    view.menu_item(
-        menu,
-        &item(KEEP),
-        "Keep until I delete it",
-        chat.retention != Retention::Permanent,
-    );
-    view.menu_item(
-        menu,
-        &item(EPHEMERAL),
-        "Remove after 30 days",
-        chat.retention != Retention::Ephemeral,
-    );
-}
-
 /// Something you did in the panel.
 pub(crate) fn handle(state: &mut State, event: Event) {
     match event {
@@ -451,13 +382,6 @@ pub(crate) fn handle(state: &mut State, event: Event) {
                 state.panel_notice = ai::review_orb(&orb.id).err().map(|error| reason(&error));
             }
         }
-        Event::Pressed(node) if node == NEW_CHAT => {
-            state.chat = None;
-            state.new_chat = true;
-            state.notice = None;
-            state.renaming = None;
-            state.run = None;
-        }
         Event::Activated(target) if target.node == "orb-runs" => {
             state.run = Some(target.item);
             state.notice = None;
@@ -472,28 +396,6 @@ pub(crate) fn handle(state: &mut State, event: Event) {
                 .err()
                 .map(|error| reason(&error));
         }
-        Event::Selected(target) | Event::Activated(target) if target.node == CHATS => {
-            state.chat = Some(target.item);
-            state.new_chat = false;
-            state.notice = None;
-            state.run = None;
-        }
-        Event::Chosen(node) => {
-            let chosen = |action: &str| {
-                node.strip_prefix(action)
-                    .and_then(|rest| rest.split_once(':'))
-                    .map(|(chat, revision)| (chat.to_owned(), revision.to_owned()))
-            };
-            if let Some(chat) = chosen(RENAME) {
-                state.renaming = Some(chat);
-            } else if let Some((chat, revision)) = chosen(KEEP) {
-                keep(state, &chat, &revision, Retention::Permanent);
-            } else if let Some((chat, revision)) = chosen(EPHEMERAL) {
-                keep(state, &chat, &revision, Retention::Ephemeral);
-            }
-        }
-        Event::Named(naming) if naming.node == CHAT_NAME => rename(state, &naming.name),
-        Event::Cancelled(node) if node == CHAT_NAME => state.renaming = None,
         _ => {}
     }
 }
@@ -539,26 +441,6 @@ fn change(state: &mut State, changes: impl FnOnce(&Orb) -> OrbChanges) {
         }
         Err(error) => Some(reason(&error)),
     };
-}
-
-/// Give the chat you rename the name `title`. A chat that changed
-/// elsewhere since you chose Rename keeps that change, and the panel says
-/// so.
-fn rename(state: &mut State, title: &str) {
-    let Some((chat, revision)) = state.renaming.take() else {
-        return;
-    };
-    state.panel_notice = ai::rename_chat(&chat, title, &revision)
-        .err()
-        .map(|error| reason(&error));
-}
-
-/// Keep the chat `chat` as `retention` says, unless it changed elsewhere
-/// since its `chat.md` held `revision`.
-fn keep(state: &mut State, chat: &str, revision: &str, retention: Retention) {
-    state.panel_notice = ai::set_retention(chat, retention, revision)
-        .err()
-        .map(|error| reason(&error));
 }
 
 /// Run the default Orb on suggestion `id` and open its run view.

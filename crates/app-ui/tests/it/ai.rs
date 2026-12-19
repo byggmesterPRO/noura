@@ -263,22 +263,8 @@ fn find_kind(node: &ViewNode, wanted: &dyn Fn(&ViewKind) -> bool) -> Option<View
         .find_map(|child| find_kind(child, wanted))
 }
 
-/// Open the open Orb's side panel from the pill with its name.
-fn open_panel(harness: &mut Ui, name: &str) {
-    let pill = harness.get_by_role_and_label(Role::Button, name);
-    if pill.accesskit_node().data().is_expanded() != Some(true) {
-        pill.click();
-        settle(harness);
-    }
-    wait_until(harness, |harness| {
-        harness
-            .query_by_role_and_label(Role::Complementary, name)
-            .is_some()
-    });
-}
-
 #[test]
-fn a_chat_renames_and_expires_from_its_menu_in_the_default_orbs_panel() {
+fn a_chat_renames_and_expires_from_its_menu_in_the_sidebar() {
     let Some(mut opened) = opened() else {
         return;
     };
@@ -292,7 +278,6 @@ fn a_chat_renames_and_expires_from_its_menu_in_the_default_orbs_panel() {
         .get_by_role_and_label(Role::Button, "Stop")
         .click();
     settle(harness);
-    open_panel(harness, "Noura");
     let chats = || (Role::ListBox, "Chats");
     // Once the stopped answer is written, the chat stays as the menu saw it.
     wait_until(harness, |harness| {
@@ -300,6 +285,7 @@ fn a_chat_renames_and_expires_from_its_menu_in_the_default_orbs_panel() {
             && harness
                 .query_by_role_and_label(chats().0, chats().1)
                 .is_some()
+            && !labels_of(harness, chats()).is_empty()
     });
     let title = labels_of(harness, chats());
     assert_eq!(title.len(), 1, "{title:?}");
@@ -340,6 +326,25 @@ fn a_chat_renames_and_expires_from_its_menu_in_the_default_orbs_panel() {
     harness
         .get_by_label("Chat options")
         .get_by_role_and_label(Role::Button, "Remove after 30 days")
+        .click();
+    settle(harness);
+    wait_until(harness, |harness| {
+        harness
+            .query_by_label("This chat moves to the trash 30 days after it started.")
+            .is_some()
+    });
+
+    // New chat opens an empty thread, and selecting the renamed chat brings it back.
+    harness
+        .get_by_role_and_label(Role::Button, "New chat")
+        .click();
+    settle(harness);
+    wait_until(harness, |harness| {
+        harness.query_by_label("How can I help?").is_some()
+    });
+    harness
+        .get_by_role_and_label(chats().0, chats().1)
+        .get_by_role_and_label(Role::ListBoxOption, &renamed)
         .click();
     settle(harness);
     wait_until(harness, |harness| {
