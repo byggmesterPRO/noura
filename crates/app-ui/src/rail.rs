@@ -18,8 +18,7 @@ use crate::{
     platform_metrics::{MAC_WINDOW_BUTTON_FIRST_CENTER, MAC_WINDOW_BUTTON_PITCH},
     theme::{
         HAIRLINE, ICON as ICON_SIZE, Palette, RAIL_ITEM as ITEM_SIZE, SPACE_0, SPACE_4, SPACE_8,
-        SUPPORTING_SIZE, TITLE_SIZE, Weight, anim_time, contrast_ink, control_radius, font, pill,
-        surface_shadow,
+        TITLE_SIZE, Weight, anim_time, contrast_ink, control_radius, font, pill, surface_shadow,
     },
 };
 
@@ -160,7 +159,7 @@ fn paint_symbol(
 
 /// A page's count on its symbol's top right corner: contrasting digits on an
 /// orange dot, as an app icon's badge.
-fn paint_count(painter: &egui::Painter, rect: Rect, count: u32) {
+fn paint_count(painter: &egui::Painter, rect: Rect, count: u32, cutout: Color32) {
     let text = if count > 99 {
         "99+".to_owned()
     } else {
@@ -168,18 +167,15 @@ fn paint_count(painter: &egui::Painter, rect: Rect, count: u32) {
     };
     let orange = crate::theme::plugin_color(painter.ctx(), app_core::PluginColor::Orange);
     let ink = contrast_ink(orange);
-    let galley = painter.layout_no_wrap(
-        text,
-        font(painter.ctx(), SUPPORTING_SIZE, Weight::Medium),
-        ink,
-    );
-    let height = 18.0;
+    let galley = painter.layout_no_wrap(text, font(painter.ctx(), 10.0, Weight::Semibold), ink);
+    let height = 14.0;
     let width = (galley.size().x + SPACE_8).max(height);
     let max_center_x = rect.right() + SPACE_8 - HAIRLINE - width / 2.0;
     let badge = Rect::from_center_size(
-        pos2((rect.right() - 4.0).min(max_center_x), rect.top() + 7.0),
+        pos2((rect.right() - 5.0).min(max_center_x), rect.top() + 6.0),
         vec2(width, height),
     );
+    painter.rect_filled(badge.expand(1.5), pill(), cutout);
     painter.rect_filled(badge, pill(), orange);
     painter.galley(badge.center() - galley.size() / 2.0, galley, ink);
 }
@@ -249,7 +245,7 @@ fn paint_item(
         item.is_current,
     );
     if let Some(count) = item.count {
-        paint_count(painter, paint_rect, count);
+        paint_count(painter, paint_rect, count, palette.sidebar);
     }
 }
 
@@ -296,7 +292,7 @@ fn paint_dragged_item(ui: &Ui, item: &RailItem<'_>, paint_rect: Rect, palette: &
         item.is_current,
     );
     if let Some(count) = item.count {
-        paint_count(painter, paint_rect, count);
+        paint_count(painter, paint_rect, count, fill);
     }
 }
 
