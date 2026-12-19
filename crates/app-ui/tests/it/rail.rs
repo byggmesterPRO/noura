@@ -361,3 +361,96 @@ fn dragging_a_page_moves_it_and_escape_cancels_the_drag() {
     assert_eq!(rail(&harness), ["Beta", "Files", "Alpha"]);
     assert_eq!(tabs(&harness), ["Files"], "a drag must not open the page");
 }
+
+#[test]
+fn dragging_past_a_neighbor_slides_it_live_and_clamps_to_the_rail() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let mut harness = opened(app_data.path(), &parent.path().join("Garden"));
+
+    let slot_x = page(&harness, "Files").rect().center().x;
+    let slot_0 = page(&harness, "Files").rect().center().y;
+    let slot_1 = page(&harness, "Alpha").rect().center().y;
+    let slot_2 = page(&harness, "Beta").rect().center().y;
+    let pitch = slot_1 - slot_0;
+    assert_eq!(slot_2 - slot_1, pitch);
+
+    // Drag Beta far above the first slot: Beta clamps to slot 0 while
+    // Files and Alpha shift down live before release.
+    let far_above = egui::pos2(slot_x, slot_0 - pitch * 2.0);
+    drag_page(&mut harness, "Beta", far_above, |harness| {
+        assert_eq!(rail(harness), ["Files", "Alpha", "Beta"]);
+        assert_eq!(page(harness, "Beta").rect().center().y, slot_0);
+        assert_eq!(page(harness, "Files").rect().center().y, slot_1);
+        assert_eq!(page(harness, "Alpha").rect().center().y, slot_2);
+        assert!(harness.query_by_role(Role::Tooltip).is_none());
+    });
+    assert_eq!(rail(&harness), ["Beta", "Files", "Alpha"]);
+    assert_eq!(page(&harness, "Beta").rect().center().y, slot_0);
+    assert_eq!(page(&harness, "Files").rect().center().y, slot_1);
+    assert_eq!(page(&harness, "Alpha").rect().center().y, slot_2);
+
+    // Drag Beta down by one slot: Files shifts up live while Alpha stays put.
+    let onto_slot_1 = egui::pos2(slot_x, slot_1);
+    drag_page(&mut harness, "Beta", onto_slot_1, |harness| {
+        assert_eq!(page(harness, "Beta").rect().center().y, slot_1);
+        assert_eq!(page(harness, "Files").rect().center().y, slot_0);
+        assert_eq!(page(harness, "Alpha").rect().center().y, slot_2);
+    });
+    assert_eq!(rail(&harness), ["Files", "Beta", "Alpha"]);
+    assert_eq!(page(&harness, "Files").rect().center().y, slot_0);
+    assert_eq!(page(&harness, "Beta").rect().center().y, slot_1);
+    assert_eq!(page(&harness, "Alpha").rect().center().y, slot_2);
+
+    // Drag Files down past Alpha and cancel with Escape: neighbors slide
+    // up live during the drag, then return to their original slots on Escape.
+    let far_below = egui::pos2(slot_x, slot_2 + pitch * 2.0);
+    drag_page(&mut harness, "Files", far_below, |harness| {
+        assert_eq!(page(harness, "Files").rect().center().y, slot_2);
+        assert_eq!(page(harness, "Beta").rect().center().y, slot_0);
+        assert_eq!(page(harness, "Alpha").rect().center().y, slot_1);
+        harness.key_press(Key::Escape);
+        harness.run();
+    });
+    assert_eq!(rail(&harness), ["Files", "Beta", "Alpha"]);
+    assert_eq!(page(&harness, "Files").rect().center().y, slot_0);
+    assert_eq!(page(&harness, "Beta").rect().center().y, slot_1);
+    assert_eq!(page(&harness, "Alpha").rect().center().y, slot_2);
+}
+
+#[test]
+fn live_drag_snaps_immediately_under_reduced_motion() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let mut harness = opened(app_data.path(), &parent.path().join("Garden"));
+    harness
+        .ctx
+        .all_styles_mut(|style| style.animation_time = 0.0);
+    harness.run();
+
+    let slot_x = page(&harness, "Files").rect().center().x;
+    let slot_0 = page(&harness, "Files").rect().center().y;
+    let slot_1 = page(&harness, "Alpha").rect().center().y;
+    let slot_2 = page(&harness, "Beta").rect().center().y;
+
+    let from = egui::pos2(slot_x, slot_2);
+    let to = egui::pos2(slot_x, slot_0);
+    harness.hover_at(from);
+    harness.step();
+    harness.drag_at(from);
+    harness.step();
+    harness.hover_at(to);
+    harness.step();
+
+    // With reduced motion, neighbors reach their shifted positions in a single step.
+    assert_eq!(page(&harness, "Beta").rect().center().y, slot_0);
+    assert_eq!(page(&harness, "Files").rect().center().y, slot_1);
+    assert_eq!(page(&harness, "Alpha").rect().center().y, slot_2);
+
+    harness.drop_at(to);
+    harness.run();
+    assert_eq!(rail(&harness), ["Beta", "Files", "Alpha"]);
+    assert_eq!(page(&harness, "Beta").rect().center().y, slot_0);
+    assert_eq!(page(&harness, "Files").rect().center().y, slot_1);
+    assert_eq!(page(&harness, "Alpha").rect().center().y, slot_2);
+}
