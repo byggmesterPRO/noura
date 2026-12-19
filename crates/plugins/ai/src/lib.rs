@@ -37,7 +37,7 @@ mod triggers;
 use std::{collections::BTreeMap, sync::Mutex};
 
 use plugin_sdk::{
-    Error, Event, KernelEvent, Node, ObjectType, Page, Plugin, View, navigation, objects,
+    Command, Error, Event, KernelEvent, Node, ObjectType, Page, Plugin, View, navigation, objects,
 };
 
 use schemas::{
@@ -86,7 +86,7 @@ struct State {
     /// The chat whose item shows as a field you rename it in, and the
     /// revision of its `chat.md` when you chose Rename.
     renaming: Option<(String, String)>,
-    /// The sidebar shows a field to name a new Orb.
+    /// The page shows a field to name a new Orb under its header.
     naming: bool,
     /// Why the last Orb you named wasn't created.
     sidebar_notice: Option<String>,
@@ -182,6 +182,54 @@ impl Plugin for Ai {
 
     fn handle_event(_page: String, event: Event) {
         page::handle(&mut state(), event);
+    }
+
+    fn commands() -> Vec<Command> {
+        vec![
+            Command {
+                id: "new-orb".into(),
+                title: "New orb".into(),
+                palette: true,
+                plugins: false,
+            },
+            Command {
+                id: "new-chat".into(),
+                title: "New chat".into(),
+                palette: true,
+                plugins: false,
+            },
+        ]
+    }
+
+    fn run_command(id: String, _input: String) -> Result<String, String> {
+        match id.as_str() {
+            "new-orb" => {
+                {
+                    let mut state = state();
+                    state.home = true;
+                    state.run = None;
+                    state.naming = true;
+                    state.sidebar_notice = None;
+                }
+                navigation::open_page(PAGE).map_err(|error| reason(&error))?;
+                Ok(String::new())
+            }
+            "new-chat" => {
+                {
+                    let mut state = state();
+                    state.home = false;
+                    state.orb = None;
+                    state.chat = None;
+                    state.new_chat = true;
+                    state.notice = None;
+                    state.renaming = None;
+                    state.run = None;
+                }
+                navigation::open_page(PAGE).map_err(|error| reason(&error))?;
+                Ok(String::new())
+            }
+            _ => Err(format!("AI has no command {id}.")),
+        }
     }
 
     fn render_panel(object: String) -> Vec<Node> {

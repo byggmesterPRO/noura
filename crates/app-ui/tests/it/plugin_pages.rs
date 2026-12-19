@@ -270,3 +270,60 @@ fn the_inbox_sections_end_on_one_edge() {
         .collect();
     assert!(ends.iter().all(|end| *end == ends[0]), "{ends:?}");
 }
+
+/// The sidebar top-right New menu lists Note first, then every enabled
+/// plugin's palette `new-*` command in rail order followed by non-rail
+/// plugins, and clicking Event opens Calendar with a new event.
+#[test]
+fn the_new_menu_lists_note_and_plugin_create_commands_in_rail_order() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    create_workspace(app_data.path(), &parent.path().join("Garden"));
+    let shipped = [
+        plugins::AI,
+        plugins::TASKS,
+        plugins::CALENDAR,
+        plugins::PROJECTS,
+        plugins::TRANSCRIPTION,
+    ];
+    if plugins::install_shipped(app_data.path(), parent.path(), &shipped, true).is_none() {
+        return;
+    }
+    let mut harness = harness(app_data.path(), FakePicker::default());
+    settle(&mut harness);
+    let expected = [
+        "Note",
+        "Orb",
+        "Chat",
+        "Task",
+        "Event",
+        "Project",
+        "Transcription",
+    ];
+    wait_until(&mut harness, |harness| {
+        let got: Vec<String> = harness
+            .state()
+            .app()
+            .create_actions()
+            .into_iter()
+            .map(|action| action.label)
+            .collect();
+        got == expected
+    });
+
+    harness.get_by_role_and_label(Role::Button, "New").click();
+    settle(&mut harness);
+    let items = labels(
+        harness
+            .get_by_role_and_label(Role::Menu, "New")
+            .get_all_by_role(Role::MenuItem),
+    );
+    assert_eq!(items, expected);
+
+    harness
+        .get_by_role_and_label(Role::Menu, "New")
+        .get_by_role_and_label(Role::MenuItem, "Event")
+        .click();
+    settle(&mut harness);
+    wait_until(&mut harness, |harness| page_drew(harness, "Calendar"));
+}

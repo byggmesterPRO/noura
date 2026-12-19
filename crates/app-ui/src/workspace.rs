@@ -4,8 +4,8 @@
 use std::time::Instant;
 
 use app_core::{
-    CommandSource, FILES_PAGE, Platform, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, TabContent,
-    TabPlace, command_id,
+    CommandSource, CreateIcon, FILES_PAGE, Platform, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH,
+    TabContent, TabPlace, command_id,
 };
 use egui::{
     CentralPanel, CornerRadius, Frame, Id, IdSalt, Margin, Panel, Rect, RichText, ScrollArea,
@@ -66,32 +66,48 @@ pub(crate) fn row_start(platform: Platform, zoom: f32, fullscreen: bool, start_r
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct RowPlaces {
     pub toggle: Rect,
+    pub new_button: Rect,
     /// Where the tabs start.
     pub tabs: f32,
 }
 
-/// Place the sidebar toggle and the tabs in `row`. The toggle stays
-/// anchored at `start`. With the sidebar shown, `zone_end` is where the
-/// sidebar ends and tabs start `SPACE_8` after it; with it hidden, tabs
-/// start `SPACE_8` after the toggle.
+/// Place the sidebar toggle, the universal New button, and the tabs in `row`.
+/// The toggle stays anchored at `start`. With the sidebar shown, `zone_end` is
+/// where the sidebar ends, New sits right-aligned inside the sidebar's top edge
+/// at `zone_end - SPACE_8 - TITLE_BUTTON`, and tabs start `SPACE_8` after
+/// `zone_end`; with the sidebar hidden, New sits `SPACE_4` after the toggle
+/// and tabs start `SPACE_8` after New.
 pub(crate) fn row_places(row: Rect, start: f32, zone_end: Option<f32>) -> RowPlaces {
-    let toggle = Rect::from_min_size(
-        pos2(start, row.top() + centered(TITLE_BAR_HEIGHT, TITLE_BUTTON)),
-        vec2(TITLE_BUTTON, TITLE_BUTTON),
-    );
-    let tabs = match zone_end {
-        Some(end) => end + SPACE_8,
-        None => toggle.right() + SPACE_8,
+    let top = row.top() + centered(TITLE_BAR_HEIGHT, TITLE_BUTTON);
+    let toggle = Rect::from_min_size(pos2(start, top), vec2(TITLE_BUTTON, TITLE_BUTTON));
+    let (new_left, tabs) = match zone_end {
+        Some(end) => (
+            (end - SPACE_8 - TITLE_BUTTON).max(toggle.right() + SPACE_4),
+            end + SPACE_8,
+        ),
+        None => {
+            let left = toggle.right() + SPACE_4;
+            (left, left + TITLE_BUTTON + SPACE_8)
+        }
     };
-    RowPlaces { toggle, tabs }
+    let new_button = Rect::from_min_size(pos2(new_left, top), vec2(TITLE_BUTTON, TITLE_BUTTON));
+    RowPlaces {
+        toggle,
+        new_button,
+        tabs,
+    }
 }
 
 pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui) {
     let palette = Palette::of(ui.ctx());
     let (_, end_reach) = controls_reach(state);
+    // Snapshot before drawing the side panel so clicking Hide side panel inside
+    // `side_panel::show` does not draw a 1-frame Show side panel button in the
+    // shrunk title bar during the same frame.
+    let side_panel_shown = state.app.layout().side_panel_shown;
     // The side panel keeps the window's whole height, and its own bar
     // carries the title bar row on to the window's end.
-    if state.app.layout().side_panel_shown {
+    if side_panel_shown {
         crate::side_panel::show(state, ui, end_reach);
     }
     let row = title_bar(state, ui);
@@ -117,7 +133,7 @@ pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui) {
     }
     // The tabs come after the sidebar, so the Tab key reaches them from
     // the file tree.
-    title_bar_end(state, ui, row);
+    title_bar_end(state, ui, row, side_panel_shown);
     // A page — or the Inbox empty state when no tab is open — scrolls edge
     // to edge, so its header's line runs the page's whole width; its contents
     // keep the 24 px margin inside.
@@ -200,6 +216,7 @@ fn title_bar(state: &mut NouraUi, ui: &mut Ui) -> Row {
                 zone_end.map(|end| row.left() + end),
             );
             sidebar_toggle_button(ui, &mut state.app, places.toggle);
+            new_button(ui, &mut state.app, places.new_button);
             Row {
                 rect: row,
                 tabs: places.tabs,
@@ -210,8 +227,7 @@ fn title_bar(state: &mut NouraUi, ui: &mut Ui) -> Row {
 
 /// The title bar row's second pass: the tabs, then the side panel toggle
 /// and the window's buttons at the row's end, and the row's hairline.
-fn title_bar_end(state: &mut NouraUi, ui: &mut Ui, row: Row) {
-    let side_panel_shown = state.app.layout().side_panel_shown;
+fn title_bar_end(state: &mut NouraUi, ui: &mut Ui, row: Row, side_panel_shown: bool) {
     let (_, end_reach) = controls_reach(state);
     let window = ui.ctx().viewport_rect();
     let Row { rect: row, tabs } = row;
@@ -466,6 +482,97 @@ fn sidebar_toggle_button(ui: &mut Ui, app: &mut app_core::App, rect: Rect) {
     paint_sidebar_icon(ui.painter(), rect.center(), color, open);
     if response.on_hover_text(label).clicked() {
         app.toggle_sidebar();
+    }
+}
+
+fn create_action_icon(icon: CreateIcon) -> crate::icons::Icon {
+    match icon {
+        CreateIcon::Note => crate::icons::NOTE,
+        CreateIcon::Task => crate::icons::TASKS,
+        CreateIcon::Project => crate::icons::FOLDER,
+        CreateIcon::Event => crate::icons::CALENDAR,
+        CreateIcon::Orb => crate::icons::AI,
+        CreateIcon::Chat => crate::icons::CHAT,
+        CreateIcon::Transcription => crate::icons::MICROPHONE,
+        CreateIcon::Other => crate::icons::PLUS,
+    }
+}
+
+/// The universal New button in `rect`, opening a menu of workspace creation
+/// actions (Note plus every enabled plugin's `new-*` command).
+fn new_button(ui: &mut Ui, app: &mut app_core::App, rect: Rect) {
+    let palette = Palette::of(ui.ctx());
+    // A drag that starts on the button doesn't move the window.
+    let response = ui.interact(rect, Id::unique("sidebar-new"), Sense::click_and_drag());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "New"));
+    let menu_id = egui::Popup::default_response_id(&response);
+    let menu_open = egui::Popup::is_id_open(ui.ctx(), menu_id);
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_has_popup(egui::accesskit::HasPopup::Menu);
+        node.set_expanded(menu_open);
+    });
+    let corner = control_radius();
+    let pressed = response.is_pointer_button_down_on();
+    if pressed {
+        ui.painter().rect_filled(
+            rect,
+            corner,
+            common::mix(palette.accent, palette.foreground, 0.05),
+        );
+    } else if response.hovered() || menu_open {
+        ui.painter().rect_filled(rect, corner, palette.accent);
+    }
+    if response.has_focus() && common::focus_visible(ui.ctx()) {
+        common::focus_ring(ui.painter(), rect, corner, &palette);
+    }
+    let color = if response.hovered() || pressed || menu_open {
+        palette.foreground
+    } else {
+        palette.muted_foreground
+    };
+    crate::icons::paint(
+        ui.painter(),
+        crate::icons::NEW_NOTE,
+        Rect::from_center_size(rect.center(), vec2(ICON_SMALL, ICON_SMALL)),
+        color,
+        false,
+    );
+    let trigger = response.on_hover_text("New");
+    let actions = app.create_actions();
+    let mut chosen: Option<String> = None;
+    egui::Popup::menu(&trigger)
+        .width(196.0)
+        .frame(common::menu_frame(ui.ctx()))
+        .align(egui::RectAlign::BOTTOM_START)
+        .align_alternatives(&[egui::RectAlign::BOTTOM_START, egui::RectAlign::BOTTOM_END])
+        .gap(SPACE_4)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.set_width(188.0);
+            ui.spacing_mut().item_spacing.y = SPACE_0;
+            let builder = UiBuilder::new()
+                .accessibility_role(Role::Menu)
+                .accessibility_label("New");
+            ui.bounded_scope(builder, |ui| {
+                for action in &actions {
+                    if common::menu_item(
+                        ui,
+                        Some(create_action_icon(action.icon)),
+                        &action.label,
+                        None,
+                        false,
+                        true,
+                    )
+                    .clicked()
+                    {
+                        chosen = Some(action.command_id.clone());
+                        ui.close();
+                    }
+                }
+            });
+        });
+    if let Some(command_id) = chosen {
+        app.run_command(&command_id, CommandSource::Menu, Instant::now());
     }
 }
 
@@ -903,5 +1010,30 @@ pub(crate) fn render_tab_content(
                 view: place.view.clone(),
             },
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn row_places_pins_new_button_inside_sidebar_when_shown() {
+        let row = Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, TITLE_BAR_HEIGHT));
+        let places = row_places(row, 8.0, Some(272.0));
+        assert_eq!(places.toggle.left(), 8.0);
+        assert_eq!(places.toggle.size(), vec2(TITLE_BUTTON, TITLE_BUTTON));
+        assert_eq!(places.new_button.right(), 272.0 - SPACE_8);
+        assert_eq!(places.new_button.size(), vec2(TITLE_BUTTON, TITLE_BUTTON));
+        assert_eq!(places.tabs, 272.0 + SPACE_8);
+    }
+
+    #[test]
+    fn row_places_shifts_tabs_after_new_button_when_sidebar_hidden() {
+        let row = Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, TITLE_BAR_HEIGHT));
+        let places = row_places(row, 76.0, None);
+        assert_eq!(places.toggle.left(), 76.0);
+        assert_eq!(places.new_button.left(), places.toggle.right() + SPACE_4);
+        assert_eq!(places.tabs, places.new_button.right() + SPACE_8);
     }
 }

@@ -193,7 +193,17 @@ fn new_orb_names_an_orb_and_the_sidebar_lists_each_with_how_it_stands() {
     assert_eq!(orbs(harness), ["Noura"]);
 
     harness
-        .get_by_role_and_label(Role::Button, "New Orb")
+        .get_by_role_and_label(Role::ListBox, "Home")
+        .get_by_role_and_label(Role::ListBoxOption, "Home")
+        .click();
+    settle(harness);
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Button, "New orb")
+            .is_some()
+    });
+    harness
+        .get_by_role_and_label(Role::Button, "New orb")
         .click();
     settle(harness);
     let field = harness.get_by_role_and_label(Role::TextInput, "Orb name");
@@ -395,10 +405,18 @@ fn a_new_orb_opens_no_dialog_writes_a_grant_and_stays_idle() {
         return;
     };
     let harness = &mut opened.harness;
+    harness.get_by_role_and_label(Role::Button, "New").click();
+    settle(harness);
     harness
-        .get_by_role_and_label(Role::Button, "New Orb")
+        .get_by_role_and_label(Role::Menu, "New")
+        .get_by_role_and_label(Role::MenuItem, "Orb")
         .click();
     settle(harness);
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::TextInput, "Orb name")
+            .is_some()
+    });
     harness
         .get_by_role_and_label(Role::TextInput, "Orb name")
         .type_text("Meetings");

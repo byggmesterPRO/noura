@@ -71,19 +71,9 @@ pub(crate) fn color(orb: &Orb) -> Color {
     COLORS[usize::try_from(sum % COLORS.len() as u32).unwrap_or(0)]
 }
 
-/// The Orb's avatar: its color, with its own emoji or letters, or the
-/// first letter of its name.
+/// The Orb's avatar: its color, and its own emoji or letters when set.
 pub(crate) fn avatar(orb: &Orb) -> Avatar {
-    let text = orb
-        .avatar
-        .clone()
-        .filter(|text| !text.trim().is_empty())
-        .or_else(|| {
-            orb.title
-                .chars()
-                .find(|letter| letter.is_alphanumeric())
-                .map(|letter| letter.to_uppercase().collect())
-        });
+    let text = orb.avatar.clone().filter(|text| !text.trim().is_empty());
     Avatar {
         text,
         color: Some(color(orb)),
@@ -287,6 +277,26 @@ mod tests {
             };
             assert_eq!(color(&orb), expected, "{id}");
         }
+    }
+
+    #[test]
+    fn an_orb_s_avatar_only_sets_text_when_configured() {
+        let default = default_orb();
+        assert_eq!(avatar(&default).text, None);
+        assert_eq!(avatar(&default).color, Some(Color::Blue));
+
+        let custom = Orb {
+            avatar: Some("📒".to_owned()),
+            ..default_orb()
+        };
+        assert_eq!(avatar(&custom).text.as_deref(), Some("📒"));
+        assert_eq!(avatar(&custom).color, Some(Color::Blue));
+
+        let blank = Orb {
+            avatar: Some("   ".to_owned()),
+            ..default_orb()
+        };
+        assert_eq!(avatar(&blank).text, None);
     }
 
     #[test]

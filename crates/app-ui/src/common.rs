@@ -15,7 +15,7 @@ use crate::theme::{
 use crate::{
     NouraUi,
     icons::{self, Icon},
-    theme::{BODY_SIZE, ICON, ICON_SMALL, Palette, SUPPORTING_SIZE, Weight, font, pill, radius},
+    theme::{BODY_SIZE, ICON_SMALL, Palette, SUPPORTING_SIZE, Weight, font, pill, radius},
 };
 
 /// Gives a container's AccessKit node its place on screen, with
@@ -295,6 +295,7 @@ pub(crate) struct Btn<'a> {
     enabled: bool,
     icon_only: bool,
     width: Option<f32>,
+    centered: bool,
     current: bool,
     fill: Option<Color32>,
 }
@@ -309,6 +310,7 @@ impl<'a> Btn<'a> {
             enabled: true,
             icon_only: false,
             width: None,
+            centered: false,
             current: false,
             fill: None,
         }
@@ -348,6 +350,12 @@ impl<'a> Btn<'a> {
     /// item does.
     pub(crate) fn width(mut self, width: f32) -> Self {
         self.width = Some(width);
+        self
+    }
+
+    /// Center the label (and optional icon) inside an explicit `width`.
+    pub(crate) fn centered(mut self) -> Self {
+        self.centered = true;
         self
     }
 
@@ -524,6 +532,14 @@ impl<'a> Btn<'a> {
         }
         let mut x = if self.icon_only {
             rect.center().x - icon_size / 2.0
+        } else if self.centered {
+            let content = galley.as_ref().map_or(0.0, |galley| galley.size().x)
+                + if self.icon.is_some() {
+                    icon_size + gap
+                } else {
+                    0.0
+                };
+            rect.center().x - content / 2.0
         } else if self.icon.is_some() {
             rect.left() + pad_icon
         } else if self.width.is_some() {
@@ -976,8 +992,8 @@ pub(crate) fn description(ui: &mut Ui, text: &str) -> Response {
     )
 }
 
-/// The legacy empty state: an optional icon in a 40 px tile, a title and
-/// a description, centered with room around them.
+/// A centered empty state: a heading and an optional description, with
+/// room around them.
 pub(crate) fn empty_state(ui: &mut Ui, icon: Option<Icon>, title: &str, text: Option<&str>) {
     empty_state_with(ui, icon, title, text, None::<fn(&mut Ui)>);
 }
@@ -986,34 +1002,20 @@ pub(crate) fn empty_state(ui: &mut Ui, icon: Option<Icon>, title: &str, text: Op
 /// plugin's buttons. The gap before them shows only when there are some.
 pub(crate) fn empty_state_with(
     ui: &mut Ui,
-    icon: Option<Icon>,
+    _icon: Option<Icon>,
     title: &str,
     text: Option<&str>,
     controls: Option<impl FnOnce(&mut Ui)>,
 ) {
     let palette = Palette::of(ui.ctx());
     let remaining = (ui.clip_rect().bottom() - ui.cursor().top()).max(0.0);
-    let content_height = if icon.is_some() { 56.0 } else { 0.0 }
-        + 24.0
+    let content_height = 24.0
         + if text.is_some() { 36.0 } else { 0.0 }
         + if controls.is_some() { 40.0 } else { 0.0 };
     let top = ((remaining - content_height) * 0.42).max(SPACE_48);
     ui.vertical_centered(|ui| {
         ui.add_space(top);
         ui.spacing_mut().item_spacing.y = SPACE_8;
-        if let Some(icon) = icon {
-            let (rect, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
-            ui.painter().rect(
-                rect,
-                card_radius(),
-                palette.surface,
-                Stroke::new(HAIRLINE, palette.border),
-                egui::StrokeKind::Inside,
-            );
-            let square = egui::Rect::from_center_size(rect.center(), vec2(ICON, ICON));
-            icons::paint(ui.painter(), icon, square, palette.foreground, false);
-            ui.add_space(SPACE_8);
-        }
         ui.label(RichText::new(title).font(font(
             ui.ctx(),
             crate::theme::TITLE_SIZE,

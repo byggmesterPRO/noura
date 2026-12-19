@@ -107,8 +107,9 @@ fn one_row_across_the_window() {
         let switcher = switcher(&harness);
         let search = rect_of(&harness, Role::Button, "Search");
         let toggle = rect_of(&harness, Role::Button, "Hide sidebar");
+        let new_btn = rect_of(&harness, Role::Button, "New");
         let side = rect_of(&harness, Role::Button, "Show side panel");
-        for control in [toggle, side] {
+        for control in [toggle, new_btn, side] {
             assert!(
                 control.top() >= 0.0 && control.bottom() <= ROW,
                 "{platform:?}: {control:?}"
@@ -136,6 +137,7 @@ fn row_order() {
         let labels = row_labels(&harness);
         let order = [
             place(&labels, "Hide sidebar"),
+            place(&labels, "New"),
             place(&labels, "Back"),
             place(&labels, "Two"),
             place(&labels, "One"),
@@ -147,7 +149,7 @@ fn row_order() {
             !labels.iter().any(|label| label.starts_with("Workspace: ")),
             "{platform:?}: {labels:?}"
         );
-        for label in ["Hide sidebar", "Show side panel"] {
+        for label in ["Hide sidebar", "New", "Show side panel"] {
             assert_eq!(
                 rect_of(&harness, Role::Button, label).size(),
                 vec2(32.0, 32.0),
@@ -159,6 +161,7 @@ fn row_order() {
         let labels = row_labels(&harness);
         let order = [
             place(&labels, "Show sidebar"),
+            place(&labels, "New"),
             place(&labels, "Back"),
             place(&labels, "New tab"),
             place(&labels, "Show side panel"),
@@ -168,10 +171,12 @@ fn row_order() {
             !labels.iter().any(|label| label.starts_with("Workspace: ")),
             "{platform:?}: {labels:?}"
         );
-        assert_eq!(
-            rect_of(&harness, Role::Button, "Show sidebar").size(),
-            vec2(32.0, 32.0)
-        );
+        for label in ["Show sidebar", "New"] {
+            assert_eq!(
+                rect_of(&harness, Role::Button, label).size(),
+                vec2(32.0, 32.0)
+            );
+        }
     }
 }
 
@@ -241,10 +246,12 @@ fn gap_after_the_lights() {
     );
     toggle_sidebar(&mut harness);
     let toggle = rect_of(&harness, Role::Button, "Show sidebar");
+    let new_btn = rect_of(&harness, Role::Button, "New");
     assert_eq!(toggle.left(), zoom_end + 16.0);
+    assert_eq!(new_btn.left(), toggle.right() + 4.0);
     assert_eq!(
         rect_of(&harness, Role::Button, "Back").left(),
-        toggle.right() + 8.0
+        new_btn.right() + 8.0
     );
 }
 
@@ -332,15 +339,17 @@ fn menu_opens_beside_the_rail() {
     }
 }
 
-/// The toggle stays anchored at the row's start while the tabs follow
-/// the sidebar's end as you resize it. With the sidebar hidden, the tabs
-/// start 8 after the toggle.
+/// The toggle stays anchored at the row's start while the New button and
+/// tabs follow the sidebar's end as you resize it. With the sidebar hidden,
+/// New sits 4 after the toggle and tabs start 8 after New.
 #[test]
 fn toggle_and_tabs_follow_the_sidebar() {
     let Window { mut harness, .. } = window(Platform::Linux);
     let follows = |harness: &Ui, zone_end: f32| {
         let toggle = rect_of(harness, Role::Button, "Hide sidebar");
+        let new_btn = rect_of(harness, Role::Button, "New");
         assert_eq!(toggle.left(), 8.0, "{zone_end}");
+        assert_eq!(new_btn.right(), zone_end - 8.0, "{zone_end}");
         let back = rect_of(harness, Role::Button, "Back");
         assert_eq!(back.left(), zone_end + 8.0, "{zone_end}");
     };
@@ -361,9 +370,11 @@ fn toggle_and_tabs_follow_the_sidebar() {
 
     toggle_sidebar(&mut harness);
     let toggle = rect_of(&harness, Role::Button, "Show sidebar");
+    let new_btn = rect_of(&harness, Role::Button, "New");
     let back = rect_of(&harness, Role::Button, "Back");
     assert_eq!(toggle.left(), 8.0);
-    assert_eq!(back.left() - toggle.right(), 8.0);
+    assert_eq!(new_btn.left() - toggle.right(), 4.0);
+    assert_eq!(back.left() - new_btn.right(), 8.0);
 }
 
 /// Nothing sits at the sidebar's foot: the workspace switcher and
@@ -393,7 +404,8 @@ fn sidebar_has_no_bottom_row() {
     let settings = rect_of(&harness, Role::Button, "Settings");
     assert!(switcher_rect.right() <= 48.0 && settings.right() <= 48.0);
     let search = rect_of(&harness, Role::Button, "Search");
-    assert_eq!(search.top(), ROW + 8.0);
+    // The 28 px search bar centers inside its 32 px slot, 8 px under the row.
+    assert_eq!(search.top(), ROW + 8.0 + 2.0);
     assert!(search.left() > 48.0 && search.right() <= 48.0 + 224.0);
 }
 
@@ -445,14 +457,15 @@ fn empty_parts_move_the_window() {
     let Window { mut harness, .. } = window(Platform::MacOs);
     let y = ROW / 2.0;
     let toggle = rect_of(&harness, Role::Button, "Hide sidebar");
+    let new_btn = rect_of(&harness, Role::Button, "New");
     let back = rect_of(&harness, Role::Button, "Back");
     let new_tab = rect_of(&harness, Role::Button, "New tab");
     let side = rect_of(&harness, Role::Button, "Show side panel");
     for (gap, at) in [
         ("after the lights", pos2(toggle.left() - 8.0, y)),
         (
-            "between the toggle and the tabs",
-            pos2((toggle.right() + back.left()) / 2.0, y),
+            "between the toggle and the New button",
+            pos2((toggle.right() + new_btn.left()) / 2.0, y),
         ),
         (
             "the tab row's end",
@@ -462,6 +475,43 @@ fn empty_parts_move_the_window() {
         assert!(drags_window(&mut harness, at), "{gap}");
     }
     assert!(!drags_window(&mut harness, toggle.center()));
+    assert!(!drags_window(&mut harness, new_btn.center()));
+    let _ = back;
+}
+
+/// Clicking the sidebar top-right New button opens a menu below it with Note,
+/// Escape closes it, and choosing Note creates a new note.
+#[test]
+fn new_button_menu_opens_closes_on_escape_and_creates_note() {
+    let Window { mut harness, .. } = window(Platform::MacOs);
+    let new_btn = rect_of(&harness, Role::Button, "New");
+    harness.get_by_role_and_label(Role::Button, "New").click();
+    settle(&mut harness);
+
+    let menu = harness.get_by_role_and_label(Role::Menu, "New");
+    let note_item = menu.get_by_role_and_label(Role::MenuItem, "Note");
+    assert!(note_item.rect().top() >= new_btn.bottom());
+
+    harness.key_press(egui::Key::Escape);
+    settle(&mut harness);
+    assert!(harness.query_by_role_and_label(Role::Menu, "New").is_none());
+
+    harness.get_by_role_and_label(Role::Button, "New").click();
+    settle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::Menu, "New")
+        .get_by_role_and_label(Role::MenuItem, "Note")
+        .click();
+    settle(&mut harness);
+    assert!(harness.query_by_role_and_label(Role::Menu, "New").is_none());
+    assert!(
+        harness
+            .state()
+            .app()
+            .tabs()
+            .iter()
+            .any(|tab| tab.title() == "Untitled")
+    );
 }
 
 /// In full screen the lights go, and the sidebar toggle starts 8 from

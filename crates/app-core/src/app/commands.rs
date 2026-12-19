@@ -10,9 +10,59 @@ use crate::{
     commands::{Covered, KernelCommand, area_keys, command_id},
     layout::FILES_SECTION,
     menus::{self, Listed, MenuGroup},
-    plugins::{COMMAND_PREFIX, PluginInput},
+    plugins::{COMMAND_PREFIX, PluginInput, split_page_id},
     settings::settings_section,
 };
+
+/// The icon shown beside an item in the sidebar's New menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CreateIcon {
+    Note,
+    Task,
+    Project,
+    Event,
+    Orb,
+    Chat,
+    Transcription,
+    Other,
+}
+
+/// An item in the sidebar's New menu: its command ID, short noun label, and
+/// icon.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CreateAction {
+    pub command_id: String,
+    pub label: String,
+    pub icon: CreateIcon,
+}
+
+/// Strip a leading `"New "` (case-insensitive) and capitalize the first
+/// character so menu labels read as clean nouns.
+fn create_label(title: &str) -> String {
+    let trimmed = title.trim();
+    let stripped = trimmed
+        .get(..4)
+        .filter(|prefix| prefix.eq_ignore_ascii_case("new "))
+        .map_or(trimmed, |_| trimmed[4..].trim_start());
+    let mut chars = stripped.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => trimmed.to_owned(),
+    }
+}
+
+/// Map a plugin command suffix (`new-*`) to its menu icon.
+fn create_icon(suffix: &str) -> CreateIcon {
+    match suffix {
+        "new-task" => CreateIcon::Task,
+        "new-project" => CreateIcon::Project,
+        "new-event" => CreateIcon::Event,
+        "new-orb" => CreateIcon::Orb,
+        "new-chat" => CreateIcon::Chat,
+        "new-transcription" => CreateIcon::Transcription,
+        _ => CreateIcon::Other,
+    }
+}
 
 /// The kernel's commands, each declared once with its label, what it
 /// runs, its default keys, its menu group, when it can act and what it
@@ -222,6 +272,53 @@ impl App {
                 .map(|(id, title)| Command::new(id, title, Area::Anywhere)),
         );
         commands
+    }
+
+    /// Actions for the sidebar's New menu: kernel Note first when a workspace
+    /// is open, followed by every enabled plugin's palette `new-*` command
+    /// ordered by rail page order (then remaining plugins without a rail page).
+    pub fn create_actions(&self) -> Vec<CreateAction> {
+        if !self.has_workspace() {
+            return Vec::new();
+        }
+        let mut actions = vec![CreateAction {
+            command_id: command_id::NEW_NOTE.to_owned(),
+            label: "Note".to_owned(),
+            icon: CreateIcon::Note,
+        }];
+        let rail_plugins: Vec<String> = self
+            .rail
+            .ordered()
+            .into_iter()
+            .filter_map(|page| split_page_id(&page.id).map(|(plugin, _)| plugin.to_owned()))
+            .collect();
+        let frame = self.session.plugins().frame();
+        let mut plugin_actions: Vec<(usize, CreateAction)> = frame
+            .commands()
+            .iter()
+            .filter_map(|(id, title)| {
+                let rest = id.strip_prefix(COMMAND_PREFIX)?;
+                let (plugin_id, suffix) = rest.split_once(':')?;
+                if !suffix.starts_with("new-") {
+                    return None;
+                }
+                let rank = rail_plugins
+                    .iter()
+                    .position(|known| known == plugin_id)
+                    .unwrap_or(usize::MAX);
+                Some((
+                    rank,
+                    CreateAction {
+                        command_id: id.clone(),
+                        label: create_label(title),
+                        icon: create_icon(suffix),
+                    },
+                ))
+            })
+            .collect();
+        plugin_actions.sort_by_key(|(rank, _)| *rank);
+        actions.extend(plugin_actions.into_iter().map(|(_, action)| action));
+        actions
     }
 
     /// Add a command that does `run`. Fails when another command has its
@@ -553,5 +650,33 @@ impl App {
             (None, None, Zoom::Out) => self.zoom_out(),
             (None, None, Zoom::ActualSize) => self.actual_size(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CreateIcon, create_icon, create_label};
+
+    #[test]
+    fn create_labels_strip_leading_new_and_capitalize() {
+        assert_eq!(create_label("New orb"), "Orb");
+        assert_eq!(create_label("New chat"), "Chat");
+        assert_eq!(create_label("New task"), "Task");
+        assert_eq!(create_label("New project"), "Project");
+        assert_eq!(create_label("New event"), "Event");
+        assert_eq!(create_label("New Transcription"), "Transcription");
+        assert_eq!(create_label("new custom item"), "Custom item");
+        assert_eq!(create_label("Quick entry"), "Quick entry");
+    }
+
+    #[test]
+    fn create_icons_map_known_suffixes_and_fallback_to_other() {
+        assert_eq!(create_icon("new-task"), CreateIcon::Task);
+        assert_eq!(create_icon("new-project"), CreateIcon::Project);
+        assert_eq!(create_icon("new-event"), CreateIcon::Event);
+        assert_eq!(create_icon("new-orb"), CreateIcon::Orb);
+        assert_eq!(create_icon("new-chat"), CreateIcon::Chat);
+        assert_eq!(create_icon("new-transcription"), CreateIcon::Transcription);
+        assert_eq!(create_icon("new-widget"), CreateIcon::Other);
     }
 }

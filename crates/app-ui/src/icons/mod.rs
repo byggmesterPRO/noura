@@ -104,6 +104,8 @@ icons! {
     DOWNLOAD => ARROW_DOWN_TRAY;
     TRANSLATE => LANGUAGE;
     BROADCAST => SIGNAL;
+    CHAT => CHAT_BUBBLE_LEFT;
+    MICROPHONE => MICROPHONE;
 }
 
 /// Draw `icon` in `rect`, in `color`, filled when `filled`, centred and
@@ -249,6 +251,8 @@ mod tests {
             DOWNLOAD,
             TRANSLATE,
             BROADCAST,
+            CHAT,
+            MICROPHONE,
         ] {
             for filled in [false, true] {
                 let image = render(icon.glyph, filled, icon.solid, 24).expect(icon.name);

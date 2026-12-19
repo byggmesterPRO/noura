@@ -5,7 +5,7 @@ use egui::{Align, Layout, RichText, Sense, Ui, UiBuilder, accesskit::Role, text:
 
 use super::{
     Kit,
-    menu::{Look, styled_button},
+    menu::{Look, measure_button, styled_button, styled_button_with_width},
 };
 use crate::theme::{HAIRLINE, SPACE_4, SPACE_8, SPACE_16};
 use crate::{
@@ -272,8 +272,9 @@ pub(super) fn is_section(node: &ViewNode, kit: &Kit) -> bool {
     ) && !kit.in_popover
 }
 
-/// What an empty page or section shows: its icon in a tile, its title,
-/// a line that says what to do and its buttons, centered.
+/// What an empty page or section shows: its title, a line that says what
+/// to do, and its buttons, centered. Multiple buttons stack vertically at
+/// a uniform width with the first primary and the rest secondary.
 pub(super) fn empty(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     let ViewKind::Empty {
         title,
@@ -283,16 +284,43 @@ pub(super) fn empty(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     else {
         return;
     };
+    let buttons: Vec<(&ViewNode, &str)> = node
+        .children
+        .iter()
+        .filter_map(|child| match &child.kind {
+            ViewKind::Button { label } => Some((child, label.as_str())),
+            _ => None,
+        })
+        .collect();
     // The title names it, so the group adds no name of its own.
     let builder = UiBuilder::new().accessibility_role(Role::Group);
     ui.bounded_scope(builder, |ui| {
-        let controls = (!node.children.is_empty()).then_some(|ui: &mut Ui| {
-            for child in &node.children {
-                if let ViewKind::Button { label } = &child.kind {
-                    ui.push_id(&child.id, |ui| {
-                        styled_button(ui, child, label, Look::Primary, kit);
-                    });
-                }
+        let controls = (!buttons.is_empty()).then_some(|ui: &mut Ui| {
+            ui.spacing_mut().item_spacing.y = SPACE_8;
+            let uniform = (buttons.len() > 1).then(|| {
+                let widest = buttons
+                    .iter()
+                    .enumerate()
+                    .map(|(index, (_, label))| {
+                        let look = if index == 0 {
+                            Look::Primary
+                        } else {
+                            Look::Secondary
+                        };
+                        measure_button(ui, label, look)
+                    })
+                    .fold(200.0_f32, f32::max);
+                widest.min(ui.available_width().max(0.0))
+            });
+            for (index, (child, label)) in buttons.iter().enumerate() {
+                let look = if index == 0 {
+                    Look::Primary
+                } else {
+                    Look::Secondary
+                };
+                ui.push_id(&child.id, |ui| {
+                    styled_button_with_width(ui, child, label, look, uniform, kit);
+                });
             }
         });
         crate::common::empty_state_with(ui, symbol.map(icon), title, detail.as_deref(), controls);

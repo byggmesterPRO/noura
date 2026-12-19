@@ -112,30 +112,76 @@ fn split(ui: &mut Ui, node: &ViewNode, first_width: u32, kit: &mut Kit) {
     }
 }
 
-/// A title over a group in the sidebar, as the legacy sidebar's section
-/// labels: 12 px medium in the faded foreground, after a caret. It is a
-/// row as tall as the group's and sits right on top of it, so it reads
-/// as the group's title rather than the end of the group above.
-fn sidebar_label(ui: &mut Ui, text: &str) {
+/// The stable memory ID storing whether the sidebar section for `list_id`
+/// is expanded.
+fn sidebar_section_id(kit: &Kit<'_>, list_id: &str) -> Id {
+    Id::unique(("sidebar-section", kit.window, kit.place, list_id))
+}
+
+/// A collapsible title over a group in the sidebar, matching the Files
+/// section header: 12 px medium in the faded foreground after a caret.
+/// Returns whether the section is expanded.
+fn sidebar_label(ui: &mut Ui, id: Id, text: &str) -> bool {
+    let mut open = ui
+        .ctx()
+        .data(|data| data.get_temp::<bool>(id))
+        .unwrap_or(true);
     let palette = Palette::of(ui.ctx());
-    ui.horizontal(|ui| {
-        ui.set_height(crate::tree::ROW_HEIGHT);
-        ui.spacing_mut().item_spacing.x = SPACE_4;
-        ui.add_space(crate::theme::spacing(ui.ctx()).inset_row);
+    let width = ui.available_width();
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(width, crate::tree::ROW_HEIGHT),
+        egui::Sense::click(),
+    );
+    if response.clicked() {
+        open = !open;
+        ui.ctx().data_mut(|data| data.insert_temp(id, open));
+    }
+    response.widget_info(|| egui::WidgetInfo::labeled(Role::Button, true, text));
+    ui.ctx()
+        .accesskit_node_builder(response.id, |node| node.set_expanded(open));
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let corner = crate::theme::control_sm_radius();
+        if response.is_pointer_button_down_on() {
+            painter.rect_filled(
+                rect,
+                corner,
+                crate::common::mix(palette.sidebar_accent, palette.foreground, 0.05),
+            );
+        } else if response.hovered() {
+            painter.rect_filled(rect, corner, palette.sidebar_accent);
+        }
+        if response.has_focus() {
+            crate::common::focus_ring(painter, rect, corner, &palette);
+        }
+        let caret = if open {
+            crate::icons::CARET_DOWN
+        } else {
+            crate::icons::CARET_RIGHT
+        };
         let color = palette.foreground.gamma_multiply(0.7);
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(ICON_XS, ICON_XS), egui::Sense::hover());
-        crate::icons::paint(ui.painter(), crate::icons::CARET_DOWN, rect, color, false);
-        ui.label(
-            RichText::new(text)
-                .font(crate::theme::font(
-                    ui.ctx(),
-                    crate::theme::SUPPORTING_SIZE,
-                    crate::theme::Weight::Medium,
-                ))
-                .color(color),
+        let inset = crate::theme::spacing(ui.ctx()).inset_row;
+        let caret_rect = egui::Rect::from_min_size(
+            egui::pos2(rect.left() + inset, rect.center().y - ICON_XS / 2.0),
+            egui::vec2(ICON_XS, ICON_XS),
         );
-    });
-    ui.add_space(-ui.spacing().item_spacing.y);
+        crate::icons::paint(painter, caret, caret_rect, color, false);
+        painter.text(
+            egui::pos2(caret_rect.right() + SPACE_4, rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            text,
+            crate::theme::font(
+                ui.ctx(),
+                crate::theme::SUPPORTING_SIZE,
+                crate::theme::Weight::Medium,
+            ),
+            color,
+        );
+    }
+    if open {
+        ui.add_space(-ui.spacing().item_spacing.y);
+    }
+    open
 }
 
 /// Where a plugin's view shows.
@@ -459,20 +505,39 @@ fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
             );
             match &nodes[index].kind {
                 ViewKind::Text(text) if sidebar && list_next => {
-                    sidebar_label(ui, text);
+                    let list = &nodes[index + 1];
+                    let id = sidebar_section_id(kit, &list.id);
+                    let open = ui
+                        .push_id(("sidebar-section", &list.id), |ui| {
+                            sidebar_label(ui, id, text)
+                        })
+                        .inner;
+                    if open {
+                        self::node(ui, list, kit);
+                    }
+                    index += 2;
+                    continue;
                 }
                 ViewKind::List { label, .. } => {
-                    let titled = index > 0 && matches!(nodes[index - 1].kind, ViewKind::Text(_));
                     // A list of one item that bears the list's name, such
                     // as Home, names itself.
                     let named_by_item = matches!(
                         nodes[index].children.as_slice(),
                         [only] if matches!(&only.kind, ViewKind::Item { label: item, .. } if item == label)
                     );
-                    if sidebar && !titled && !named_by_item {
-                        sidebar_label(ui, label);
+                    let open = if sidebar && !named_by_item {
+                        let list = &nodes[index];
+                        let id = sidebar_section_id(kit, &list.id);
+                        ui.push_id(("sidebar-section", &list.id), |ui| {
+                            sidebar_label(ui, id, label)
+                        })
+                        .inner
+                    } else {
+                        true
+                    };
+                    if open {
+                        self::node(ui, &nodes[index], kit);
                     }
-                    self::node(ui, &nodes[index], kit);
                 }
                 // A section stands apart from what comes before it.
                 ViewKind::Section { .. } if index > 0 => {

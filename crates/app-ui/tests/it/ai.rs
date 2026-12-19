@@ -1683,7 +1683,7 @@ fn continue_with_chatgpt_uses_your_plan_and_sign_out_ends_it() {
         plans.contains(&"Needs ChatGPT Plus or Pro.".to_owned()),
         "{plans:?}"
     );
-    click_in(&mut harness, openai, Role::Button, "Continue with ChatGPT");
+    click_in(&mut harness, openai, Role::Button, "Sign in with ChatGPT");
 
     let browse = format!("browse {}", fake.endpoints.issuer);
     let opened = |system: &FakeSystem| {
@@ -1754,7 +1754,7 @@ fn continue_with_chatgpt_uses_your_plan_and_sign_out_ends_it() {
     );
     wait_until(&mut harness, |harness| {
         harness
-            .query_by_role_and_label(Role::Button, "Continue with ChatGPT")
+            .query_by_role_and_label(Role::Button, "Sign in with ChatGPT")
             .is_some()
     });
     assert_eq!(fake.state().revoked.len(), 1);

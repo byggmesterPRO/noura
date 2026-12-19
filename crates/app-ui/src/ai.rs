@@ -541,7 +541,7 @@ fn chatgpt_plan(ui: &mut Ui, app: &mut App, status: &ChatGptStatus) {
                         }
                     });
                 } else {
-                    if Btn::new("Continue with ChatGPT")
+                    if Btn::new("Sign in with ChatGPT")
                         .variant(Variant::Default)
                         .show(ui)
                         .clicked()

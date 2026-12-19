@@ -19,6 +19,8 @@ use crate::{State, look, reason};
 const COLUMN_WIDTH: u32 = 640;
 
 /// The node IDs events name.
+const NEW_ORB: &str = "new-orb";
+const ORB_NAME: &str = "orb-new-name";
 const COMPOSER: &str = "home-composer";
 const ORB_CHIP: &str = "home-orb";
 const REPEAT: &str = "home-repeat";
@@ -73,16 +75,28 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         }
     };
     let orbs = ai::orbs().unwrap_or_else(|_| vec![look::default_orb()]);
+    let heading = view.page_heading(View::ROOT, "home-title", "Orbs", None, None);
+    view.button(heading, NEW_ORB, "New orb");
+    if state.naming {
+        view.name_field(View::ROOT, ORB_NAME, "Orb name", "");
+    }
+    if let Some(notice) = &state.sidebar_notice {
+        view.text(View::ROOT, "orbs-notice", notice);
+    }
     let column = view.column(View::ROOT, "home", COLUMN_WIDTH);
     if home.first_run {
         let default = orbs.first().cloned().unwrap_or_else(look::default_orb);
         view.large_avatar(column, "home-avatar", look::avatar(&default));
-    } else {
-        view.page_heading(column, "home-title", "Orbs", None, None);
     }
     if home.needs_provider {
-        let card = view.empty_state(column, "home-choose-model", "Choose a model", None, None);
-        view.button(card, CHATGPT, "Continue with ChatGPT");
+        let card = view.empty_state(
+            column,
+            "home-choose-model",
+            "Connect a provider",
+            None,
+            None,
+        );
+        view.button(card, CHATGPT, "Sign in with ChatGPT");
         view.button(card, OTHER_PROVIDERS, "Other providers");
     } else {
         composer(&mut view, column, state, &home, &orbs);
@@ -300,6 +314,28 @@ fn run_row(
 /// Handle `event` when it's Home's, and say whether it was.
 pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
     match event {
+        Event::Pressed(node) if node == NEW_ORB => {
+            state.home = true;
+            state.run = None;
+            state.naming = true;
+            state.sidebar_notice = None;
+        }
+        Event::Named(naming) if naming.node == ORB_NAME => {
+            state.naming = false;
+            match ai::create_orb(&naming.name) {
+                Ok(orb) => {
+                    state.home = false;
+                    state.orb = Some(orb.id);
+                    state.notice = None;
+                    state.sidebar_notice = None;
+                    state.run = None;
+                    // A new Orb's model and effort wait in its panel.
+                    state.panel = true;
+                }
+                Err(error) => state.sidebar_notice = Some(reason(&error)),
+            }
+        }
+        Event::Cancelled(node) if node == ORB_NAME => state.naming = false,
         Event::Submitted(submission) if submission.node == COMPOSER => {
             let mut message = String::new();
             let mut orb = state.home_orb.clone();

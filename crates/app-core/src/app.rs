@@ -64,6 +64,7 @@ mod viewers;
 mod waiting;
 mod web;
 
+pub use commands::{CreateAction, CreateIcon};
 pub use drops::DragOut;
 pub use file_actions::{Question, Rename};
 pub use ignored_files::IgnoredFiles;

@@ -59,14 +59,26 @@ pub(crate) fn avatar_text(
     drawable(&letter).then_some(letter)
 }
 
-/// Paint `avatar` as a circle of `radius` around `center`, for `name`,
-/// whose first letter it shows when the fonts can't draw its own text.
+/// Paint `avatar` centered at `center` with `radius`. When no custom text
+/// or emoji is set, paint the colored Specular Orb icon; otherwise draw
+/// the colored sphere with the custom text or emoji (falling back to
+/// `name`'s first letter when the fonts can't draw that text).
 pub(crate) fn paint(ui: &Ui, center: Pos2, radius: f32, avatar: &PluginAvatar, name: Option<&str>) {
     let palette = Palette::of(ui.ctx());
     let base = avatar.color.map_or(palette.muted_foreground, |color| {
         crate::theme::plugin_color(ui.ctx(), color)
     });
     let painter = ui.painter();
+    if avatar.text.is_none() {
+        crate::icons::paint(
+            painter,
+            crate::icons::AI,
+            Rect::from_center_size(center, vec2(radius * 2.0, radius * 2.0)),
+            base,
+            true,
+        );
+        return;
+    }
     // A fan of triangles from a light spot up and to the left of the
     // center, so the circle reads as a sphere.
     let light = mix(base, Color32::WHITE, 0.45);
@@ -285,8 +297,9 @@ pub(super) fn page_with_side_panel(
 #[cfg(test)]
 mod tests {
     use app_core::{PluginAvatar, PluginColor};
+    use egui::{Shape, pos2};
 
-    use super::avatar_text;
+    use super::{avatar_text, paint};
 
     fn avatar(text: &str) -> PluginAvatar {
         PluginAvatar {
@@ -325,5 +338,42 @@ mod tests {
             .as_deref(),
             Some("R")
         );
+    }
+
+    /// Without custom text, painting an avatar draws the colored Specular Orb
+    /// icon (textured mesh, no text shape); with custom text, it draws the
+    /// sphere mesh and text shape.
+    #[test]
+    fn paint_draws_specular_orb_when_text_is_none_and_sphere_when_set() {
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        let orb = PluginAvatar {
+            text: None,
+            color: Some(PluginColor::Blue),
+        };
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            paint(ui, pos2(20.0, 20.0), 9.0, &orb, Some("Noura"));
+        });
+        assert!(
+            !output
+                .shapes
+                .iter()
+                .any(|clipped| matches!(clipped.shape, Shape::Text(_))),
+            "Specular Orb avatar should not paint an initial letter"
+        );
+        output.textures_delta.clear();
+
+        let custom = avatar("📒");
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            paint(ui, pos2(20.0, 20.0), 9.0, &custom, Some("Bookkeeping"));
+        });
+        assert!(
+            output
+                .shapes
+                .iter()
+                .any(|clipped| matches!(clipped.shape, Shape::Text(_))),
+            "custom avatar text should paint text over the sphere"
+        );
+        output.textures_delta.clear();
     }
 }

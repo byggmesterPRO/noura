@@ -131,6 +131,9 @@ pub(super) enum Look {
     Plain,
     /// The one action that stands out, as a page heading's first button.
     Primary,
+    /// A subtle secondary/outline button matching [`Look::Primary`]'s size,
+    /// as a follow-up action in a stacked empty state.
+    Secondary,
     /// No fill until hovered, as a page heading's other buttons.
     Ghost,
     /// Muted text, as a section heading's buttons.
@@ -142,8 +145,41 @@ pub(super) enum Look {
     Sidebar,
 }
 
+/// Measure a button's natural width for `look` and `label`.
+pub(super) fn measure_button(ui: &Ui, label: &str, look: Look) -> f32 {
+    let creates = label.starts_with("New ") || label.starts_with("Add ");
+    match look {
+        Look::Primary => {
+            let button = Btn::new(label).variant(Variant::Default).size(Size::Sm);
+            if creates {
+                button.icon(icons::PLUS).measure(ui)
+            } else {
+                button.measure(ui)
+            }
+        }
+        Look::Secondary | Look::Small => Btn::new(label)
+            .variant(Variant::Secondary)
+            .size(Size::Sm)
+            .measure(ui),
+        _ => Btn::new(label).measure(ui),
+    }
+}
+
 /// A plugin's button drawn the way `look` says.
 pub(super) fn styled_button(ui: &mut Ui, node: &ViewNode, label: &str, look: Look, kit: &mut Kit) {
+    styled_button_with_width(ui, node, label, look, None, kit);
+}
+
+/// A plugin's button drawn the way `look` says, stretched to `width` with
+/// centered text when `width` is `Some`.
+pub(super) fn styled_button_with_width(
+    ui: &mut Ui,
+    node: &ViewNode,
+    label: &str,
+    look: Look,
+    width: Option<f32>,
+    kit: &mut Kit,
+) {
     // As in the legacy app, a heading's Previous and Next show as arrows,
     // and a button that creates something starts with a plus.
     let step = if label.starts_with("Previous ") {
@@ -158,6 +194,12 @@ pub(super) fn styled_button(ui: &mut Ui, node: &ViewNode, label: &str, look: Loo
     // named Repeat as a loop of arrows.
     let more = label == "More" && !node.children.is_empty();
     let repeat = label == "Repeat" && !node.children.is_empty();
+    fn sized<'a>(button: Btn<'a>, width: Option<f32>) -> Btn<'a> {
+        match width {
+            Some(width) => button.width(width).centered(),
+            None => button,
+        }
+    }
     let draw = |ui: &mut Ui| match (look, step) {
         _ if more => Btn::icon_only(icons::MORE, label).size(Size::Sm).show(ui),
         _ if repeat => Btn::icon_only(icons::ARROWS_CLOCKWISE, label)
@@ -165,21 +207,30 @@ pub(super) fn styled_button(ui: &mut Ui, node: &ViewNode, label: &str, look: Loo
             .size(Size::Sm)
             .show(ui),
         (Look::Ghost, Some(icon)) => Btn::icon_only(icon, label).size(Size::Sm).show(ui),
-        (Look::Plain, _) => Btn::new(label).show(ui),
+        (Look::Plain, _) => sized(Btn::new(label), width).show(ui),
         (Look::Primary, _) => {
-            let button = Btn::new(label).variant(Variant::Default).size(Size::Sm);
+            let button = sized(
+                Btn::new(label).variant(Variant::Default).size(Size::Sm),
+                width,
+            );
             if creates {
                 button.icon(icons::PLUS).show(ui)
             } else {
                 button.show(ui)
             }
         }
-        (Look::Ghost, None) => Btn::new(label)
-            .variant(Variant::Ghost)
-            .size(Size::Sm)
-            .show(ui),
+        (Look::Secondary, _) => sized(
+            Btn::new(label).variant(Variant::Secondary).size(Size::Sm),
+            width,
+        )
+        .show(ui),
+        (Look::Ghost, None) => sized(
+            Btn::new(label).variant(Variant::Ghost).size(Size::Sm),
+            width,
+        )
+        .show(ui),
         (Look::Quiet, _) => quiet_link(ui, label),
-        (Look::Small, _) => Btn::new(label).size(Size::Sm).show(ui),
+        (Look::Small, _) => sized(Btn::new(label).size(Size::Sm), width).show(ui),
         (Look::Sidebar, _) => {
             let button = Btn::new(label)
                 .variant(Variant::Ghost)

@@ -439,9 +439,10 @@ fn the_sidebar_lists_home_then_orbs() {
         .get_by_role_and_label(Role::Link, "Orbs");
     harness.get_by_role_and_label(Role::Tab, "Orbs (preview)");
 
-    // New Orb, Home, then the Orbs, top to bottom, Home selected.
+    // Home, then the Orbs, top to bottom, Home selected; New orb sits in the
+    // page header.
     let top = |node: egui_kittest::Node<'_>| node.rect().min.y;
-    let new_orb = top(harness.get_by_role_and_label(Role::Button, "New Orb"));
+    harness.get_by_role_and_label(Role::Button, "New orb");
     let home = harness.get_by_role_and_label(Role::ListBox, "Home");
     let home_item = home.get_by_role_and_label(Role::ListBoxOption, "Home");
     assert_eq!(home_item.accesskit_node().is_selected(), Some(true));
@@ -452,7 +453,40 @@ fn the_sidebar_lists_home_then_orbs() {
     let research = top(harness
         .get_by_role_and_label(Role::ListBox, "Orbs")
         .get_by_role_and_label(Role::ListBoxOption, "Research"));
-    assert!(new_orb < home_top && home_top < noura && noura < research);
+    assert!(home_top < noura && noura < research);
+
+    // Clicking the Orbs sidebar section header folds and unfolds its list.
+    let orbs_header = harness.get_by_role_and_label(Role::Button, "Orbs");
+    assert_eq!(
+        orbs_header.accesskit_node().data().is_expanded(),
+        Some(true)
+    );
+    orbs_header.click();
+    settle(harness);
+    assert_eq!(
+        harness
+            .get_by_role_and_label(Role::Button, "Orbs")
+            .accesskit_node()
+            .data()
+            .is_expanded(),
+        Some(false)
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::ListBox, "Orbs")
+            .is_none()
+    );
+    harness.get_by_role_and_label(Role::Button, "Orbs").click();
+    settle(harness);
+    assert_eq!(
+        harness
+            .get_by_role_and_label(Role::Button, "Orbs")
+            .accesskit_node()
+            .data()
+            .is_expanded(),
+        Some(true)
+    );
+    assert_eq!(orbs(harness), ["Noura", "Research"]);
 
     // Each Orb has its avatar, and a working one its dot.
     let frame = harness.state().app().plugin_frame();
@@ -909,16 +943,18 @@ fn first_run_layout() {
     };
     let harness = &mut opened.harness;
     assert!(harness.state().app().orbs_home().unwrap().first_run);
-    // The default Orb's avatar stands in for the title, over the box.
+    // Standard page header at root with New orb, followed by the default
+    // Orb's avatar over the box inside the 640 px column.
+    harness.get_by_role_and_label(Role::Heading, "Orbs");
+    harness.get_by_role_and_label(Role::Button, "New orb");
     harness.get_by_role_and_label(Role::Form, BOX);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Heading, "Orbs")
-            .is_none()
-    );
     let page = harness.state().app().plugin_frame();
     let view = page.page("plugin:ai:ai").unwrap().as_ref().unwrap();
-    let column = &view.root().children[0];
+    assert!(matches!(
+        view.root().children[0].kind,
+        ViewKind::Heading { .. }
+    ));
+    let column = &view.root().children[1];
     assert!(matches!(column.kind, ViewKind::Column { width: 640 }));
     assert!(matches!(column.children[0].kind, ViewKind::Avatar(_)));
     assert_eq!(sections(harness), Vec::<String>::new());
@@ -930,12 +966,21 @@ fn first_run_without_a_provider() {
         return;
     };
     let harness = &mut opened.harness;
-    // Choose a model takes the box's place.
+    // Connect a provider takes the box's place, with two stacked equal-width
+    // buttons.
     wait_until(harness, |harness| {
-        harness.query_by_label("Choose a model").is_some()
+        harness.query_by_label("Connect a provider").is_some()
     });
     assert!(harness.query_by_role_and_label(Role::Form, BOX).is_none());
-    harness.get_by_role_and_label(Role::Button, "Continue with ChatGPT");
+    let chatgpt = harness
+        .get_by_role_and_label(Role::Button, "Sign in with ChatGPT")
+        .rect();
+    let other = harness
+        .get_by_role_and_label(Role::Button, "Other providers")
+        .rect();
+    assert!(chatgpt.width() >= 200.0, "{chatgpt:?}");
+    assert_eq!(chatgpt.width(), other.width(), "{chatgpt:?} vs {other:?}");
+    assert!(other.top() > chatgpt.bottom(), "{chatgpt:?} vs {other:?}");
     harness
         .get_by_role_and_label(Role::Button, "Other providers")
         .click();
