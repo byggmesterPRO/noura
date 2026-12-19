@@ -18,8 +18,8 @@ use egui::{
 
 use super::{Kit, form};
 use crate::theme::{
-    HAIRLINE, SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24, card_radius, control_sm_radius,
-    margin, margin_xy, modal_radius, popover_frame, surface_shadow,
+    HAIRLINE, SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_32, TITLE_SIZE, card_radius,
+    control_sm_radius, margin, margin_xy, modal_radius, popover_frame, surface_shadow,
 };
 use crate::{
     common::{Btn, NodeBounds, Size, Variant, mix},
@@ -57,8 +57,6 @@ struct Held {
     to_end: bool,
     /// How tall its composer drew last frame.
     composer: f32,
-    /// How tall an empty conversation's contents drew last frame.
-    empty: f32,
     /// How tall its messages drew last frame.
     content: f32,
 }
@@ -107,11 +105,8 @@ pub(super) fn conversation(ui: &mut Ui, node: &ViewNode, label: &str, kit: &mut 
     let empty = body
         .iter()
         .all(|child| matches!(child.kind, ViewKind::Empty { .. }));
-    if empty {
-        // An empty conversation and its composer stand together a little
-        // above the middle of the page.
-        let top = rect.top() + ((rect.height() - held.empty) / 2.0 - 48.0).max(GUTTER);
-        let area = Rect::from_min_max(pos2(left, top), pos2(left + column, rect.bottom()));
+    if empty && composer.is_none() {
+        let area = Rect::from_min_max(pos2(left, rect.top()), pos2(left + column, rect.bottom()));
         let mut column_ui = log.new_child(
             UiBuilder::new()
                 .max_rect(area)
@@ -120,14 +115,6 @@ pub(super) fn conversation(ui: &mut Ui, node: &ViewNode, label: &str, kit: &mut 
         column_ui.spacing_mut().item_spacing.y = SPACE_16;
         for child in body {
             super::node(&mut column_ui, child, kit);
-        }
-        if let Some(composer) = composer {
-            super::node(&mut column_ui, composer, kit);
-        }
-        let drawn = column_ui.min_rect().height();
-        if (drawn - held.empty).abs() > 0.5 {
-            held.empty = drawn;
-            ui.ctx().request_repaint();
         }
     } else {
         let composer_top = match composer {
@@ -152,15 +139,52 @@ pub(super) fn conversation(ui: &mut Ui, node: &ViewNode, label: &str, kit: &mut 
             }
             None => rect.bottom(),
         };
-        let messages = Rect::from_min_max(rect.min, pos2(rect.right(), composer_top));
-        messages_area(
-            &mut log,
-            node,
-            body,
-            (messages, left, column),
-            &mut held,
-            kit,
-        );
+        if empty {
+            let area = Rect::from_min_max(
+                pos2(left, rect.top() + SPACE_32),
+                pos2(left + column, composer_top),
+            );
+            let mut empty_ui = log.new_child(
+                UiBuilder::new()
+                    .max_rect(area)
+                    .layout(Layout::top_down(Align::Min)),
+            );
+            empty_ui.spacing_mut().item_spacing.y = SPACE_16;
+            for child in body {
+                if let ViewKind::Empty { title, detail, .. } = &child.kind {
+                    let builder = UiBuilder::new().accessibility_role(Role::Group);
+                    empty_ui.bounded_scope(builder, |ui| {
+                        ui.vertical_centered(|ui| {
+                            ui.spacing_mut().item_spacing.y = SPACE_8;
+                            ui.label(RichText::new(title).font(font(
+                                ui.ctx(),
+                                TITLE_SIZE,
+                                Weight::Semibold,
+                            )));
+                            if let Some(detail) = detail {
+                                ui.label(
+                                    RichText::new(detail)
+                                        .size(BODY_SIZE)
+                                        .color(Palette::of(ui.ctx()).muted_foreground),
+                                );
+                            }
+                        });
+                    });
+                } else {
+                    super::node(&mut empty_ui, child, kit);
+                }
+            }
+        } else {
+            let messages = Rect::from_min_max(rect.min, pos2(rect.right(), composer_top));
+            messages_area(
+                &mut log,
+                node,
+                body,
+                (messages, left, column),
+                &mut held,
+                kit,
+            );
+        }
     }
     kit.quiet = quiet;
     held.first = body.first().map(|child| child.id.clone());
