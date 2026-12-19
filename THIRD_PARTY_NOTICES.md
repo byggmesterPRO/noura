@@ -284,14 +284,14 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
-## Phosphor icons
+## Heroicons
 
-The desktop app draws its interface icons from Phosphor's path data, copied from `phosphor-svelte` 3.1.0 into `crates/app-ui/src/icons/phosphor.rs`. See [`docs/provenance/phosphor-icons.md`](docs/provenance/phosphor-icons.md).
+The desktop app draws its interface icons from Heroicons' SVG path definitions, copied from `heroicons` 2.2.0 into `crates/app-ui/src/icons/heroicons.rs`. See [`docs/provenance/heroicons.md`](docs/provenance/heroicons.md).
 
 ```text
 MIT License
 
-Copyright (c) 2020 Phosphor Icons
+Copyright (c) Tailwind Labs, Inc.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

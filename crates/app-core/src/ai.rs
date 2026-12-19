@@ -1279,8 +1279,7 @@ impl Ai {
 
     /// The call the approval sheet shows, if one does: the one you opened
     /// with Details while it still waits, or else the oldest call a plain
-    /// chat waits on, unless Waiting for you shows on screen, which holds
-    /// it already. An Orb's call waits in Waiting for you until you open
+    /// chat waits on. An Orb's call waits in Waiting for you until you open
     /// it.
     pub(crate) fn sheet_prompt(&self) -> Option<AiToolPrompt> {
         #[cfg(feature = "test-hooks")]
@@ -1299,9 +1298,6 @@ impl Ai {
                 return prompt;
             }
             *lock(&self.approval_sheet) = None;
-        }
-        if self.waiting_on_screen.load(Ordering::SeqCst) {
-            return None;
         }
         state
             .approvals

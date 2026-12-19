@@ -511,7 +511,7 @@ fn a_cards_menu_moves_it_to_another_column_from_the_keyboard() {
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
     let menu = harness.get_by_label("Move Water");
     assert_eq!(
-        labels(menu.get_all_by_role(Role::Button)),
+        labels(menu.get_all_by_role(Role::MenuItem)),
         [
             "Move up",
             "Move down",

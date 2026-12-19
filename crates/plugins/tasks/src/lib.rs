@@ -1,12 +1,12 @@
 //! The Tasks plugin. It registers the `task` object type with today's v1
 //! fields, and adds the Tasks page: the views Today, Next 7 days, All and
 //! Completed and one per project and per folder in the sidebar, with how
-//! many open tasks each holds; filters; a field that adds a task as you
-//! press Return; the list grouped into Overdue, Today, Upcoming, No date
-//! and Completed, each task with a menu to open, rename, check off or
-//! trash it; and the selected task beside the list, edited in place: its
-//! due date, status, priority, title, description, subtasks, project and
-//! assignee.
+//! many open tasks each holds; filters; a New task action that opens a
+//! name field at the top of the list and adds the task as you press Return;
+//! the list grouped into Overdue, Today, Upcoming, No date and Completed,
+//! each task with a menu to open, rename, check off or trash it; and the
+//! selected task beside the list, edited in place: its due date, status,
+//! priority, title, description, subtasks, project and assignee.
 //! The Inbox's Due today section lists what is due by tonight and adds a
 //! task due today in one step. Other plugins list and change tasks through
 //! its `create`, `update`, `complete`, `reopen` and `list` commands, which
@@ -33,8 +33,8 @@ use std::{
 
 use jiff::civil::Date;
 use plugin_sdk::{
-    Command, EditableStyle, Error, Event, Heading, HeadingLevel, Icon, InboxSection, Node,
-    NodeKind, ObjectType, Page, Plugin, Tool, Value, View, navigation,
+    Command, Error, Event, Heading, HeadingLevel, Icon, InboxSection, Node, NodeKind, ObjectType,
+    Page, Plugin, Tool, Value, View, navigation,
     objects::{self, Changes, NewObject},
     workspace,
 };
@@ -53,17 +53,16 @@ const CHANGED_ELSEWHERE: &str = "It changed elsewhere. Showing the latest versio
 /// each task's row takes nine with its menu.
 const MOST_SHOWN: usize = 1_000;
 
-/// The field at the top of the list that adds a task on Return.
-const ADD_TASK: &str = "add-task";
+/// The name field for a new task, shown while adding one.
+const NEW_TASK_NAME: &str = "new-task-name";
 
 /// What the page and the panels show, between calls.
 struct State {
     choice: Choice,
     filters: Filters,
-    /// The add field takes the keyboard the next time the page draws, as
-    /// after New task.
-    focus_add: bool,
-    /// Why the last task the add field named couldn't be created.
+    /// The name field for a new task is open.
+    naming: bool,
+    /// Why the last create failed, while the field stays open.
     create_problem: Option<String>,
     /// What the page says about the last change from a list.
     notice: Option<String>,
@@ -100,7 +99,7 @@ struct State {
 static STATE: Mutex<State> = Mutex::new(State {
     choice: Choice::Today,
     filters: Filters::NONE,
-    focus_add: false,
+    naming: false,
     create_problem: None,
     notice: None,
     selected: None,
@@ -309,8 +308,8 @@ const FILTERS_TOGGLE: &str = "toggle-filters";
 const LIST_WIDTH: u32 = 440;
 
 /// The Tasks page: its heading with the view's name, New task and the
-/// filters' button, the filters while they show, then the list with its
-/// add field beside the selected task.
+/// filters' button, the filters while they show, then the list (with the
+/// new task's name field while adding) beside the selected task.
 fn page() -> Vec<Node> {
     let now = Now::read();
     let projects = projects();
@@ -370,17 +369,11 @@ fn page() -> Vec<Node> {
         state.rename_problem = None;
     }
     let (list_pane, detail_pane) = view.split(View::ROOT, "panes", LIST_WIDTH);
-    let focus = std::mem::take(&mut state.focus_add);
-    view.editable(
-        list_pane,
-        ADD_TASK,
-        "Add task",
-        "",
-        EditableStyle::Add,
-        focus,
-    );
-    if let Some(problem) = &state.create_problem {
-        view.text(list_pane, "add-problem", problem);
+    if state.naming {
+        view.name_field(list_pane, NEW_TASK_NAME, "New task name", "");
+        if let Some(problem) = &state.create_problem {
+            view.text(list_pane, "add-problem", problem);
+        }
     }
     let selected = state.selected.clone().filter(|selected| {
         shown
@@ -391,17 +384,8 @@ fn page() -> Vec<Node> {
     if selected.is_none() {
         state.renaming_subtask = None;
     }
-    match &selected {
-        Some(id) => details::render(&mut view, detail_pane, id, &projects, &mut state),
-        None => {
-            view.empty_state(
-                detail_pane,
-                "no-selection",
-                "No task selected",
-                None,
-                Some(Icon::Tasks),
-            );
-        }
+    if let Some(id) = &selected {
+        details::render(&mut view, detail_pane, id, &projects, &mut state);
     }
     state.focus_title = None;
     if shown.is_empty() {
@@ -688,10 +672,16 @@ fn sidebar() -> Vec<Node> {
     view.into_nodes()
 }
 
-/// Give the add field the keyboard.
+/// Open the name field for a new task.
 fn start_adding() {
     let mut state = state();
-    state.focus_add = true;
+    state.naming = true;
+    state.create_problem = None;
+}
+
+fn stop_adding() {
+    let mut state = state();
+    state.naming = false;
     state.create_problem = None;
 }
 
@@ -713,13 +703,14 @@ fn handle(event: Event) {
                 state.filters_shown = true;
             }
         }
-        Event::Changed(field) if field.node == ADD_TASK => {
-            if let Value::Text(name) = field.value
-                && !name.trim().is_empty()
-            {
-                create(name.trim());
+        Event::Named(naming) if naming.node == NEW_TASK_NAME => {
+            if !naming.name.trim().is_empty() && state().naming {
+                create(naming.name.trim());
+            } else {
+                stop_adding();
             }
         }
+        Event::Cancelled(node) if node == NEW_TASK_NAME => stop_adding(),
         Event::Named(naming) if naming.node == menus::RENAME => menus::rename(&naming.name),
         Event::Cancelled(node) if node == menus::RENAME => menus::stop_renaming(),
         Event::Chosen(node) => menus::choose(&node),
@@ -766,6 +757,8 @@ fn choose(item: &str) {
     let mut state = state();
     state.choice = choice;
     state.notice = None;
+    state.naming = false;
+    state.create_problem = None;
 }
 
 /// Change a filter from its input's new value.
@@ -808,12 +801,11 @@ fn filter(node: &str, value: Value) {
     }
 }
 
-/// Create a task named `name` from the add field, in the list it was
-/// named in: in a project view it joins the project, and in Today or Next
-/// 7 days it's due today. It shows selected, with its details beside the
-/// list, and the list shows All when the view or the filters would hide
-/// it. The page stays where it is. A failed create says why under the
-/// field.
+/// Create a task named `name`, in the list it was named in: in a project
+/// view it joins the project, and in Today or Next 7 days it's due today.
+/// It shows selected, with its details beside the list, and the list shows
+/// All when the view or the filters would hide it. The page stays where it
+/// is. A failed create keeps the field open and says why under it.
 fn create(name: &str) {
     let now = Now::read();
     let choice = state().choice.clone();
@@ -854,6 +846,7 @@ fn create(name: &str) {
     };
     let task = Task::of(&created);
     let mut state = state();
+    state.naming = false;
     state.create_problem = None;
     state.notice = None;
     if !views::holds(&state.choice, &task, &now) {

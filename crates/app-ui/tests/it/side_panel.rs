@@ -3,7 +3,7 @@
 //! the tab bar draws its tabs.
 
 use crate::support;
-use egui::accesskit::Role;
+use egui::{Event, Modifiers, PointerButton, accesskit::Role};
 use egui_kittest::{
     Harness,
     kittest::{By, NodeT, Queryable},
@@ -26,7 +26,7 @@ fn opened(app_data: &std::path::Path, folder: &std::path::Path) -> Ui {
 fn listed(harness: &Ui) -> Vec<String> {
     harness
         .get_by_role_and_label(Role::Navigation, "Side panel navigation")
-        .query_all(By::new().role(Role::Button))
+        .query_all(By::new().role(Role::TreeItem))
         .filter_map(|node| node.accesskit_node().label())
         .collect()
 }
@@ -42,7 +42,11 @@ fn the_side_panel_browses_and_filters_files_and_opens_one_beside_the_note() {
         .click();
     settle(&mut harness);
     harness.get_by_label("Open a page");
-    harness.get_by_label("Choose a page to show in the side panel.");
+    assert!(
+        harness
+            .query_by_label("Choose a page to show in the side panel.")
+            .is_none()
+    );
     harness
         .get_by_role_and_label(Role::Button, "Show side panel navigation")
         .click();
@@ -52,12 +56,13 @@ fn the_side_panel_browses_and_filters_files_and_opens_one_beside_the_note() {
     // A folder opens in the side panel only.
     harness
         .get_by_role_and_label(Role::Navigation, "Side panel navigation")
-        .get_by_role_and_label(Role::Button, "Plans")
+        .get_by_role_and_label(Role::TreeItem, "Plans")
         .click();
     settle(&mut harness);
     assert_eq!(listed(&harness), ["Plans", "Garden", "Inbox"]);
     assert!(
         harness
+            .get_by_role_and_label(Role::Tree, "Files")
             .query_by_role_and_label(Role::TreeItem, "Garden")
             .is_none(),
         "the sidebar's folder stays closed"
@@ -71,7 +76,7 @@ fn the_side_panel_browses_and_filters_files_and_opens_one_beside_the_note() {
 
     harness
         .get_by_role_and_label(Role::Navigation, "Side panel navigation")
-        .get_by_role_and_label(Role::Button, "Garden")
+        .get_by_role_and_label(Role::TreeItem, "Garden")
         .click();
     settle(&mut harness);
     // The side tab is the tab bar's: selected, reached by the keyboard,
@@ -100,4 +105,53 @@ fn the_side_panel_browses_and_filters_files_and_opens_one_beside_the_note() {
             .query_by_role_and_label(Role::Tab, "Garden")
             .is_none()
     );
+}
+
+#[test]
+fn hiding_the_side_panel_does_not_flash_show_side_panel_in_the_same_frame() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let mut harness = opened(app_data.path(), &parent.path().join("Garden"));
+
+    harness
+        .get_by_role_and_label(Role::Button, "Show side panel")
+        .click();
+    settle(&mut harness);
+
+    let hide_center = harness
+        .get_by_role_and_label(Role::Button, "Hide side panel")
+        .rect()
+        .center();
+    harness.event(Event::PointerMoved(hide_center));
+    harness.step();
+    harness.event(Event::PointerButton {
+        pos: hide_center,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    harness.step();
+    harness.event(Event::PointerButton {
+        pos: hide_center,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    // Single frame on click release: side_panel::show toggled layout off,
+    // and title_bar_end must not draw a 1-frame ghost Show side panel button.
+    harness.step();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Show side panel")
+            .is_none(),
+        "Show side panel flashed in the same frame Hide side panel was clicked"
+    );
+
+    settle(&mut harness);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Hide side panel")
+            .is_none()
+    );
+    harness.get_by_role_and_label(Role::Button, "Show side panel");
 }

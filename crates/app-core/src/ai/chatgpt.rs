@@ -272,7 +272,7 @@ fn sign_in_error(error: local_core::CoreError) -> AppError {
             "ChatGPT refused the sign-in, so check that you have ChatGPT Plus or Pro."
         }
         "chatgpt_sign_in_timed_out" => {
-            "The sign-in timed out, so choose Continue with ChatGPT again."
+            "The sign-in timed out, so choose Sign in with ChatGPT again."
         }
         "chatgpt_plan_not_granted" => {
             "This ChatGPT account can't share its plan, so sign in with Plus or Pro or use an API key."

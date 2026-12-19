@@ -122,11 +122,11 @@ pub use ai::{
     step_detail,
 };
 pub use app::{
-    App, Change, DragOut, EMPTY_COMMANDS, GROUP_LIMIT, IgnoredFiles, LinkedNote, Notice,
-    NoticeKind, Origin, Palette, PaletteGroup, PaletteItem, PaletteStatus, PluginPlace, Question,
-    Rename, Screen, SearchScope, TRAY_OPEN, TRAY_OPEN_LABEL, TRAY_RUNNING, TRAY_STOP_ALL,
-    TRAY_STOP_ALL_LABEL, TRAY_WAITING, TrayAnswer, TrayEntry, TrayMenu, UnsavedPrompt,
-    WaitingAction,
+    App, Change, CreateAction, CreateIcon, DragOut, EMPTY_COMMANDS, GROUP_LIMIT, IgnoredFiles,
+    LinkedNote, Notice, NoticeKind, Origin, Palette, PaletteGroup, PaletteItem, PaletteStatus,
+    PluginPlace, Question, Rename, Screen, SearchScope, TRAY_OPEN, TRAY_OPEN_LABEL, TRAY_RUNNING,
+    TRAY_STOP_ALL, TRAY_STOP_ALL_LABEL, TRAY_WAITING, TrayAnswer, TrayEntry, TrayMenu,
+    UnsavedPrompt, WaitingAction,
 };
 pub use app::{
     SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter, SpeechModelRow, SpeechModelSection,
@@ -142,7 +142,10 @@ pub use files::{
     DropSpot, EntryKind, FileTree, OpenedFile, SPRING_OPEN_DELAY, TYPE_AHEAD_TIMEOUT, TreeAction,
     TreeKey, TreeRow,
 };
-pub use inbox::{Attention, FileLink, Inbox, InboxSection, LinkAction, RECENT_NOTES, RecentNote};
+pub use inbox::{
+    Attention, FileKind, FileLink, GALLERY_NOTES, Inbox, InboxSection, LinkAction, RECENT_NOTES,
+    RecentGroup, RecentNote, TimeBucket, extract_preview,
+};
 pub use items::{Item, NoteChanges};
 pub use keys::{Key, KeyPress, Shortcut};
 pub use layers::Layer;

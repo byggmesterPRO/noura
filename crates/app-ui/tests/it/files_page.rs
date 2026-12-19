@@ -58,7 +58,7 @@ fn files_page_shows_inbox_and_new_tab_menu_returns_to_it_from_a_note() {
             .is_none()
     );
     let doc = harness.get_by_role_and_label(Role::Region, "Document");
-    doc.get_by_role_and_label(Role::Heading, "Recent");
+    doc.get_by_role_and_label(Role::Heading, "Files");
     doc.get_by_role_and_label(Role::Link, "Plan");
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
 
@@ -87,7 +87,7 @@ fn files_page_shows_inbox_and_new_tab_menu_returns_to_it_from_a_note() {
     harness.get_by_role_and_label(Role::Button, "Close Files");
     harness
         .get_by_role_and_label(Role::Region, "Document")
-        .get_by_role_and_label(Role::Heading, "Recent");
+        .get_by_role_and_label(Role::Heading, "Files");
 }
 
 #[test]
@@ -128,7 +128,7 @@ fn closing_tabs_back_to_one_hides_close_button_and_cmd_t_opens_a_new_tab() {
     assert!(harness.query_by_label("No tabs open").is_none());
     harness
         .get_by_role_and_label(Role::Region, "Document")
-        .get_by_role_and_label(Role::Heading, "Recent");
+        .get_by_role_and_label(Role::Heading, "Files");
 }
 
 #[test]

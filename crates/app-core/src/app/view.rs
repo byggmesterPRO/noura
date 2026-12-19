@@ -748,7 +748,7 @@ impl App {
                 }
                 self.show_tree(tree, &[]);
                 self.set_problems(problems);
-                self.set_recent(snapshot.recent);
+                self.set_recent(snapshot.recent, snapshot.gallery);
                 self.reload_inbox_sections();
             }
             Err(error) => self.show_notice("Couldn't read the files", error, None),
@@ -786,7 +786,7 @@ impl App {
             .collect();
         self.show_tree(listing.tree, &moves);
         self.set_problems(listing.problems);
-        self.set_recent(listing.recent);
+        self.set_recent(listing.recent, listing.gallery);
         self.reload_inbox_sections();
         // A row being renamed, or a folder waiting for the trash, that
         // another window or app took away stops waiting.
