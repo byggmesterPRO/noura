@@ -212,14 +212,15 @@ fn every_page_header_puts_its_buttons_on_the_same_line() {
             );
         }
         if page == "Calendar" {
-            // Month, Week and Day sit as far from the arrows as the arrows
-            // from Today.
+            // Month, Week and Day sit inside a segmented track with 2 px
+            // inner padding, so the track edge sits as far from the arrows as
+            // the arrows from Today.
             let day = harness
                 .get_by_role_and_label(Role::RadioButton, "Day")
                 .rect();
             let previous = button_rect(&harness, "Previous month");
             assert_eq!(
-                previous.left() - day.right(),
+                previous.left() - (day.right() + 2.0),
                 rect.left() - previous.right()
             );
         }
@@ -247,8 +248,8 @@ fn the_rail_lists_noura_s_pages_in_one_order() {
     assert_eq!(pages, ["Files", "Tasks", "Calendar", "Projects"]);
 }
 
-/// The Inbox's sections share one column: what one section draws at its
-/// end lines up with the others'.
+/// Files home shows the Files header and New note button without the Tasks
+/// or Calendar sections.
 #[test]
 fn the_inbox_sections_end_on_one_edge() {
     let Some(folders) = workspace() else {
@@ -258,17 +259,29 @@ fn the_inbox_sections_end_on_one_edge() {
     open_page(&mut harness, "Files");
     wait_until(&mut harness, |harness| {
         harness
-            .query_by_role_and_label(Role::Button, "All tasks")
+            .query_by_role_and_label(Role::Heading, "Files")
             .is_some()
             && harness
-                .query_by_role_and_label(Role::Button, "Calendar")
+                .query_by_role_and_label(Role::Button, "New note")
                 .is_some()
     });
-    let ends: Vec<f32> = ["Add", "All tasks", "Calendar"]
-        .iter()
-        .map(|label| button_rect(&harness, label).right())
-        .collect();
-    assert!(ends.iter().all(|end| *end == ends[0]), "{ends:?}");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "All tasks")
+            .is_none()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Calendar")
+            .is_none()
+    );
+    let heading = harness.get_by_role_and_label(Role::Heading, "Files").rect();
+    let new_note = button_rect(&harness, "New note");
+    assert_eq!(new_note.right(), heading.right());
+    assert!(
+        new_note.top() >= heading.top() && new_note.bottom() <= heading.bottom(),
+        "heading={heading:?}, new_note={new_note:?}"
+    );
 }
 
 /// The sidebar top-right New menu lists Note first, then every enabled

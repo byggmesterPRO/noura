@@ -633,6 +633,7 @@ fn start_suggestion(state: &mut State, id: &str) {
             state.orb = None;
             state.chat = Some(run.chat.clone());
             state.new_chat = false;
+            state.panel = false;
             state.runs.insert(run.chat.clone(), run.id.clone());
             state.run = Some(run.id);
         }

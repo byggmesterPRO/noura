@@ -289,7 +289,6 @@ fn draw(ui: &mut Ui, board: &ViewNode, kit: &mut Kit) {
     ui.allocate_rect(whole, Sense::hover());
     let palette = Palette::of(ui.ctx());
     let dragging = drag::dragging(ui, board_id);
-    let viewport = ui.clip_rect();
     let drop_target = dragging
         .as_ref()
         .and_then(|dragged| drop_target(&columns, &layout, dragged, drag::pointer(ui)));
@@ -407,16 +406,7 @@ fn draw(ui: &mut Ui, board: &ViewNode, kit: &mut Kit) {
         kit.events.push(PluginEvent::Chosen(item));
     }
     if let Some(dragged) = dragging {
-        drop_on_board(
-            ui,
-            kit,
-            board,
-            &columns,
-            &layout,
-            &dragged,
-            drop_target,
-            viewport,
-        );
+        drop_on_board(ui, kit, board, &columns, &layout, &dragged, drop_target);
     }
 
     // Pointer and focus changes, then what the keys asked for.
@@ -489,10 +479,8 @@ fn drop_target(
     ((to, position) != from).then_some((to, position))
 }
 
-/// While a card of `board` is dragged, auto-scroll horizontally near the
-/// viewport edges, draw the line where it would land, and emit one move
-/// event on release unless it would land where it started.
-#[allow(clippy::too_many_arguments)]
+/// While a card of `board` is dragged, draw the line where it would land, and
+/// emit one move event on release unless it would land where it started.
 fn drop_on_board(
     ui: &mut Ui,
     kit: &mut Kit,
@@ -501,23 +489,8 @@ fn drop_on_board(
     layout: &Layout,
     dragged: &drag::Dragged,
     target: Option<(usize, usize)>,
-    viewport: Rect,
 ) {
     drag::follow_pointer(ui, dragged);
-    let Some(pointer) = drag::pointer(ui) else {
-        return;
-    };
-    const EDGE_ZONE: f32 = 48.0;
-    const MAX_SCROLL_STEP: f32 = 12.0;
-    if pointer.x < viewport.left() + EDGE_ZONE {
-        let strength = ((viewport.left() + EDGE_ZONE - pointer.x) / EDGE_ZONE).clamp(0.0, 1.0);
-        ui.scroll_with_delta(vec2(strength * MAX_SCROLL_STEP, 0.0));
-        ui.ctx().request_repaint();
-    } else if pointer.x > viewport.right() - EDGE_ZONE {
-        let strength = ((pointer.x - (viewport.right() - EDGE_ZONE)) / EDGE_ZONE).clamp(0.0, 1.0);
-        ui.scroll_with_delta(vec2(-strength * MAX_SCROLL_STEP, 0.0));
-        ui.ctx().request_repaint();
-    }
     let Some(from) = find(columns, &dragged.item) else {
         return;
     };

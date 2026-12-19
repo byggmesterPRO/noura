@@ -302,7 +302,7 @@ fn a_chat_renames_and_expires_from_its_menu_in_the_sidebar() {
     settle(harness);
     harness
         .get_by_label("Chat options")
-        .get_by_role_and_label(Role::Button, "Rename")
+        .get_by_role_and_label(Role::MenuItem, "Rename")
         .click();
     settle(harness);
     let field = harness.get_by_role_and_label(Role::TextInput, "Chat name");
@@ -325,7 +325,7 @@ fn a_chat_renames_and_expires_from_its_menu_in_the_sidebar() {
     settle(harness);
     harness
         .get_by_label("Chat options")
-        .get_by_role_and_label(Role::Button, "Remove after 30 days")
+        .get_by_role_and_label(Role::MenuItem, "Remove after 30 days")
         .click();
     settle(harness);
     wait_until(harness, |harness| {
@@ -1942,7 +1942,8 @@ fn continue_lets_a_run_that_reached_its_limit_go_on() {
     send(harness, "List my notes until I stop you.");
     wait_long(harness, |harness| {
         harness
-            .query_by_role_and_label(Role::Button, "Continue")
+            .query_by_role_and_label(Role::Log, "Noura")
+            .and_then(|log| log.query_by_role_and_label(Role::Button, "Continue"))
             .is_some()
     });
     assert_eq!(provider.requests.load(Ordering::SeqCst), 50);
@@ -1954,13 +1955,15 @@ fn continue_lets_a_run_that_reached_its_limit_go_on() {
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
 
     harness
+        .get_by_role_and_label(Role::Log, "Noura")
         .get_by_role_and_label(Role::Button, "Continue")
         .click();
     settle(harness);
     wait_until(harness, |harness| {
         all_labels(harness).contains(&"Done.".to_owned())
             && harness
-                .query_by_role_and_label(Role::Button, "Continue")
+                .query_by_role_and_label(Role::Log, "Noura")
+                .and_then(|log| log.query_by_role_and_label(Role::Button, "Continue"))
                 .is_none()
     });
     assert_eq!(provider.requests.load(Ordering::SeqCst), 53);

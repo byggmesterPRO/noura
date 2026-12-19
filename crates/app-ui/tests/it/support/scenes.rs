@@ -245,6 +245,8 @@ impl Stage {
             system.set_now(now);
         }
         let mut app = App::launch_with(self.app_data.path(), system);
+        app.set_web_client(Arc::new(app_core::web_client::OfflineWebClient));
+        app.set_ai_suggestions_auto(false);
         for change in self.launch {
             change(&mut app);
         }

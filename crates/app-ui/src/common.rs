@@ -1165,7 +1165,8 @@ pub(crate) fn paint_spinner(ui: &mut Ui, rect: Rect, color: Color32) {
     let start_angle = if reduced {
         -std::f32::consts::FRAC_PI_2
     } else {
-        ui.ctx().request_repaint();
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(16));
         let time = ui.input(|input| input.time) as f32;
         (time * 4.5) % std::f32::consts::TAU
     };
@@ -1754,7 +1755,10 @@ mod tests {
         });
         let reduced_delay = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
         output.textures_delta.clear();
-        assert!(!reduced_delay.is_zero(), "{reduced_delay:?}");
+        assert!(
+            reduced_delay > std::time::Duration::from_secs(1),
+            "{reduced_delay:?}"
+        );
 
         ctx.all_styles_mut(|style| style.animation_time = 0.2);
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
@@ -1762,6 +1766,9 @@ mod tests {
         });
         let animated_delay = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
         output.textures_delta.clear();
-        assert!(animated_delay.is_zero(), "{animated_delay:?}");
+        assert!(
+            animated_delay <= std::time::Duration::from_millis(16),
+            "{animated_delay:?}"
+        );
     }
 }

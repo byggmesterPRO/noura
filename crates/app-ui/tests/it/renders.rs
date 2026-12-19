@@ -1122,9 +1122,11 @@ fn website_parts() {
             .get_by_role_and_label(Role::Button, "Plugins")
             .click();
         settle(&mut harness);
-        let plugins = text_rect(&harness, "Plugins")
-            .union(around(&harness, Role::Button, &["Transcription settings"]))
-            .union(around(&harness, Role::Switch, &["Transcription"]));
+        let list = harness
+            .get_by_role_and_label(Role::Dialog, "Settings")
+            .get_by_role(Role::List)
+            .rect();
+        let plugins = text_rect(&harness, "Plugins").union(list);
         save_component(&mut harness, "plugins", theme, plugins.expand(PART_MARGIN));
         harness
             .get_by_role_and_label(Role::Navigation, "Settings sections")
@@ -1145,12 +1147,10 @@ fn website_parts() {
         settle(&mut harness);
         harness.set_size(egui::vec2(660.0, 780.0));
         settle(&mut harness);
-        let compact = around(
-            &harness,
-            Role::Button,
-            &["AI settings", "Transcription settings"],
-        )
-        .union(around(&harness, Role::Switch, &["Transcription"]));
+        let compact = harness
+            .get_by_role_and_label(Role::Dialog, "Settings")
+            .get_by_role(Role::List)
+            .rect();
         save_component(
             &mut harness,
             "plugins-compact",

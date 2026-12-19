@@ -479,7 +479,8 @@ fn coming(ui: &mut Ui) {
     let time = if reduced {
         0.0
     } else {
-        ui.ctx().request_repaint();
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(16));
         ui.input(|input| input.time) as f32
     };
     for index in 0..3 {

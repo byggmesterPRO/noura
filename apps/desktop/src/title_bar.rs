@@ -391,7 +391,6 @@ mod mac {
     #[cfg(test)]
     mod tests {
         use super::{Action, action};
-        use eframe::egui::Color32;
 
         #[test]
         fn a_double_click_does_what_system_settings_says() {
@@ -407,16 +406,22 @@ mod mac {
             // A value macOS adds later does nothing.
             assert_eq!(action(Some("Tile"), false), Action::Nothing);
         }
+    }
+}
 
-        #[test]
-        fn composite_rgb_blends_translucent_border_over_sidebar() {
-            let base = Color32::from_rgb(0x10, 0x10, 0x13);
-            let border = Color32::from_rgba_unmultiplied(0xff, 0xff, 0xff, 18);
-            let out = crate::title_bar::composite_rgb(base, border);
-            assert_eq!(out.a(), 255);
-            assert!(out.r() > base.r() && out.r() < 0x30);
-            assert!(out.g() > base.g() && out.g() < 0x30);
-            assert!(out.b() > base.b() && out.b() < 0x35);
-        }
+#[cfg(test)]
+mod tests {
+    use super::composite_rgb;
+    use eframe::egui::Color32;
+
+    #[test]
+    fn composite_rgb_blends_translucent_border_over_sidebar() {
+        let base = Color32::from_rgb(0x10, 0x10, 0x13);
+        let border = Color32::from_rgba_unmultiplied(0xff, 0xff, 0xff, 18);
+        let out = composite_rgb(base, border);
+        assert_eq!(out.a(), 255);
+        assert!(out.r() > base.r() && out.r() < 0x30);
+        assert!(out.g() > base.g() && out.g() < 0x30);
+        assert!(out.b() > base.b() && out.b() < 0x35);
     }
 }

@@ -709,7 +709,7 @@ fn new_chat_leaves_orb_and_shows_plain_chat_chrome() {
             .query_by_role_and_label(Role::Form, "Ask anything")
             .is_some()
             && harness
-                .query_by_role_and_label(Role::Article, "New chat")
+                .query_by_role_and_label(Role::Log, "New chat")
                 .is_some()
     });
     let noura = harness
@@ -760,8 +760,8 @@ fn custom_orb_panel_creates_routine_from_menu() {
         .click();
     settle(harness);
     harness
-        .get_by_label("Create a routine")
-        .get_by_role_and_label(Role::Button, "Weekdays at 9:00")
+        .get_by_role_and_label(Role::Menu, "Create a routine")
+        .get_by_role_and_label(Role::MenuItem, "Weekdays at 9:00")
         .click();
     settle(harness);
     wait_until(harness, |harness| {
@@ -797,8 +797,8 @@ fn default_orb_panel_creates_scheduled_routine() {
         .click();
     settle(harness);
     harness
-        .get_by_label("Create a routine")
-        .get_by_role_and_label(Role::Button, "Weekdays at 9:00")
+        .get_by_role_and_label(Role::Menu, "Create a routine")
+        .get_by_role_and_label(Role::MenuItem, "Weekdays at 9:00")
         .click();
     settle(harness);
     wait_until(harness, |harness| {
@@ -806,6 +806,10 @@ fn default_orb_panel_creates_scheduled_routine() {
             .query_by_role_and_label(Role::Form, "New routine")
             .is_some()
     });
+    harness
+        .get_by_role_and_label(Role::TextInput, "What should it do?")
+        .focus();
+    settle(harness);
     harness
         .get_by_role_and_label(Role::TextInput, "What should it do?")
         .type_text("Summarize notes");

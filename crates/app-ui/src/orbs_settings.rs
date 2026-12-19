@@ -27,8 +27,7 @@ use crate::{
 pub(crate) const STOP_ALL: &str = "Stop all Orbs";
 /// Keep Orbs running's label and its one disclosure.
 pub(crate) const KEEP_RUNNING: &str = "Keep Orbs running";
-pub(crate) const KEEP_RUNNING_LINE: &str =
-    "Runs on Noura\u{2019}s servers when your computers are off.";
+pub(crate) const KEEP_RUNNING_LINE: &str = "Runs on Noura's servers when your computers are off.";
 /// The group's titles.
 const KEEP_GROUP: &str = "Keep running";
 const SKILLS: &str = "Skills";

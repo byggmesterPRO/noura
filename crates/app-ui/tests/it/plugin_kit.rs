@@ -315,7 +315,7 @@ fn table_rows_select_from_the_keyboard_and_open_their_menu_by_right_click_or_key
     assert!(
         harness
             .get_by_label("Actions for Bean")
-            .get_by_role_and_label(Role::Button, "Open")
+            .get_by_role_and_label(Role::MenuItem, "Open")
             .is_focused()
     );
     press(harness, Key::Enter);
@@ -325,7 +325,7 @@ fn table_rows_select_from_the_keyboard_and_open_their_menu_by_right_click_or_key
     settle(harness);
     harness
         .get_by_label("Actions for Tomato")
-        .get_by_role_and_label(Role::Button, "Remove")
+        .get_by_role_and_label(Role::MenuItem, "Remove")
         .click();
     settle(harness);
     assert_eq!(last_event(harness), "chose tomato-remove");

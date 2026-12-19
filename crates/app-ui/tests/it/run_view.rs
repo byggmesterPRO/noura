@@ -97,7 +97,7 @@ fn last_user(request: &app_core::ai_client::ResolvedAiStreamRequest) -> String {
 }
 
 fn start_and_open_run(harness: &mut support::kit::Ui, message: &str) {
-    let seen: std::collections::HashSet<String> = app(harness)
+    let mut seen: std::collections::HashSet<String> = app(harness)
         .orbs_home()
         .ok()
         .map(|home| {
@@ -108,6 +108,12 @@ fn start_and_open_run(harness: &mut support::kit::Ui, message: &str) {
                 .collect()
         })
         .unwrap_or_default();
+    seen.extend(
+        app(harness)
+            .waiting()
+            .into_iter()
+            .filter_map(|item| item.run.map(|run| run.run)),
+    );
     if harness.query_by_role_and_label(Role::Form, BOX).is_none() {
         harness
             .get_by_role_and_label(Role::ListBox, "Orbs")
@@ -119,26 +125,37 @@ fn start_and_open_run(harness: &mut support::kit::Ui, message: &str) {
         });
     }
     send_to_default_orb(harness, message);
-    let mut found = None;
+    let mut found: Option<RunRef> = None;
     wait_until(harness, |harness| {
-        found = harness.state().app().orbs_home().ok().and_then(|home| {
-            home.running
-                .into_iter()
-                .chain(home.done)
-                .find(|row| !seen.contains(&row.id) && row.title == message)
-        });
+        found = harness
+            .state()
+            .app()
+            .orbs_home()
+            .ok()
+            .and_then(|home| {
+                home.running
+                    .into_iter()
+                    .chain(home.done)
+                    .find(|row| !seen.contains(&row.id) && row.title == message)
+                    .map(|row| RunRef {
+                        run: row.id,
+                        chat: row.thread,
+                        title: row.title,
+                    })
+            })
+            .or_else(|| {
+                harness
+                    .state()
+                    .app()
+                    .waiting()
+                    .into_iter()
+                    .filter_map(|item| item.run)
+                    .find(|run| !seen.contains(&run.run) && run.title == message)
+            });
         found.is_some()
     });
-    let row = found.expect("the started run appears");
-    app(harness).open_ai_run(
-        DEFAULT_ORB,
-        Some(&RunRef {
-            run: row.id,
-            chat: row.thread,
-            title: row.title,
-        }),
-        false,
-    );
+    let run = found.expect("the started run appears");
+    app(harness).open_ai_run(DEFAULT_ORB, Some(&run), false);
     settle(harness);
 }
 
