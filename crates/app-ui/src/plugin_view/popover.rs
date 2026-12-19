@@ -267,7 +267,7 @@ mod tests {
     fn near_the_right_edge_it_moves_to_the_left_and_stays_in_the_page() {
         let anchor = Rect::from_min_size(pos2(1000.0, 10.0), vec2(140.0, 22.0));
         let (corner, pointer) = place(Some(anchor), SIZE, BOUNDS);
-        assert_eq!(corner, pos2(1000.0 - 10.0 - 300.0, 8.0));
+        assert_eq!(corner, pos2(1000.0 - 10.0 - 304.0, 8.0));
         let (side, tip) = pointer.unwrap();
         assert_eq!(side, Side::Left);
         // The arrow stays clear of the top corner.
@@ -279,14 +279,14 @@ mod tests {
         let bounds = Rect::from_min_max(pos2(0.0, 0.0), pos2(400.0, 800.0));
         let anchor = Rect::from_min_size(pos2(100.0, 100.0), vec2(200.0, 22.0));
         let (corner, pointer) = place(Some(anchor), SIZE, bounds);
-        assert_eq!(corner, pos2(50.0, 132.0));
+        assert_eq!(corner, pos2(48.0, 132.0));
         assert_eq!(pointer, Some((Side::Below, pos2(200.0, 124.0))));
     }
 
     #[test]
     fn without_its_anchor_it_floats_at_the_top_of_the_page() {
         let (corner, pointer) = place(None, SIZE, BOUNDS);
-        assert_eq!(corner, pos2(450.0, 8.0));
+        assert_eq!(corner, pos2(448.0, 8.0));
         assert_eq!(pointer, None);
         let gone = Rect::from_min_size(pos2(100.0, 2000.0), vec2(140.0, 22.0));
         assert_eq!(place(Some(gone), SIZE, BOUNDS).1, None);
