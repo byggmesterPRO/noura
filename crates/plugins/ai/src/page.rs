@@ -21,8 +21,9 @@ use crate::{State, failures, look, panel, reason, sources};
 
 /// The node IDs events name.
 pub(crate) const PILL: &str = "orb-pill";
-/// The empty state's button that opens Settings on AI.
-const OPEN_AI_SETTINGS: &str = "open-ai-settings";
+/// The empty state's buttons when no provider is connected.
+const CHATGPT: &str = "orb-chatgpt";
+const OTHER_PROVIDERS: &str = "orb-other-providers";
 const CONVERSATION: &str = "conversation";
 /// A finished run card in an Orb thread, before the run's ID.
 const RUN_CARD: &str = "run-card:";
@@ -63,7 +64,6 @@ pub(crate) fn open_orb(state: &mut State, orbs: &[Orb]) -> Option<Orb> {
 
 /// Show the chat `chat`: the default Orb's plain chat, or an Orb's thread.
 pub(crate) fn open_chat(state: &mut State, chat: &str) {
-    state.home = false;
     state.run = None;
     let orb = ai::read_chat(chat).ok().and_then(|(chat, _)| chat.orb);
     state.orb = orb.filter(|orb| orb != look::DEFAULT_ORB);
@@ -163,6 +163,7 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
     if let Some(run) = state.run.clone() {
         return crate::run::render(state, &run);
     }
+    let _ = ai::suggestions_due();
     let mut view = View::panel("ai", Some("Orbs"));
     let providers = match ai::providers() {
         Ok(providers) => providers,
@@ -191,6 +192,9 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         Some(look::avatar(&orb)),
         state.panel,
     );
+    // Noura draws Waiting for you and answers its buttons itself; it draws
+    // nothing while nothing waits.
+    view.waiting(View::ROOT, "orb-waiting");
     let talk = view.conversation(View::ROOT, CONVERSATION, &orb.title);
     if chat
         .as_ref()
@@ -245,8 +249,9 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         view.text(talk, "notice", notice);
     }
     if providers.is_empty() && !busy {
-        let empty = view.empty_state(talk, "no-providers", "Connect an AI provider", None, None);
-        view.button(empty, OPEN_AI_SETTINGS, "Open AI settings");
+        let empty = view.empty_state(talk, "no-providers", "Connect a provider", None, None);
+        view.button(empty, CHATGPT, "Sign in with ChatGPT");
+        view.button(empty, OTHER_PROVIDERS, "Other providers");
     } else {
         if messages.is_empty() && problem.is_none() && state.notice.is_none() {
             view.empty_state(talk, "start", "How can I help?", None, None);
@@ -846,13 +851,15 @@ pub(crate) fn handle(state: &mut State, event: Event) {
         }
         Event::Pressed(node) if node.starts_with(RUN_CARD) => {
             state.run = Some(node[RUN_CARD.len()..].to_owned());
-            state.home = false;
             state.notice = None;
         }
-        Event::Pressed(node) if node == OPEN_AI_SETTINGS => {
-            if let Err(error) = navigation::open_settings(SettingsSection::Ai) {
-                state.notice = Some(reason(&error));
-            }
+        Event::Pressed(node) if node == CHATGPT => {
+            state.notice = ai::sign_in_with_chatgpt().err().map(|error| reason(&error));
+        }
+        Event::Pressed(node) if node == OTHER_PROVIDERS => {
+            state.notice = navigation::open_settings(SettingsSection::Ai)
+                .err()
+                .map(|error| reason(&error));
         }
         // The message box's stop button.
         Event::Pressed(node) if node == COMPOSER => stop(state),
@@ -882,7 +889,7 @@ pub(crate) fn handle(state: &mut State, event: Event) {
             send(state, message);
         }
         event => {
-            if !crate::sidebar::handle(state, &event) && !crate::home::handle(state, &event) {
+            if !crate::sidebar::handle(state, &event) {
                 panel::handle(state, event);
             }
         }

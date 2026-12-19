@@ -1625,13 +1625,14 @@ fn without_a_provider_the_page_offers_open_ai_settings_which_opens_settings_on_a
     open_orb(&mut harness, "Noura");
     wait_until(&mut harness, |harness| {
         harness
-            .query_by_role_and_label(Role::Button, "Open AI settings")
+            .query_by_role_and_label(Role::Button, "Other providers")
             .is_some()
     });
-    harness.get_by_label("Connect an AI provider");
+    harness.get_by_label("Connect a provider");
+    harness.get_by_role_and_label(Role::Button, "Sign in with ChatGPT");
 
     harness
-        .get_by_role_and_label(Role::Button, "Open AI settings")
+        .get_by_role_and_label(Role::Button, "Other providers")
         .click();
     wait_until(&mut harness, |harness| {
         harness

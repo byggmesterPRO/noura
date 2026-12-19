@@ -22,7 +22,7 @@ use egui::accesskit::Role;
 use egui_kittest::kittest::{By, NodeT, Queryable};
 use support::orbs::{
     self, BOX, DEFAULT_ORB, Setup, app, call, opened, record, results, say, scripted,
-    start_from_home, texts, this_device,
+    send_to_default_orb, texts, this_device,
 };
 use support::{settle, wait_until};
 
@@ -94,6 +94,52 @@ fn last_user(request: &app_core::ai_client::ResolvedAiStreamRequest) -> String {
                 .join(" ")
         })
         .unwrap_or_default()
+}
+
+fn start_and_open_run(harness: &mut support::kit::Ui, message: &str) {
+    let seen: std::collections::HashSet<String> = app(harness)
+        .orbs_home()
+        .ok()
+        .map(|home| {
+            home.running
+                .into_iter()
+                .chain(home.done)
+                .map(|row| row.id)
+                .collect()
+        })
+        .unwrap_or_default();
+    if harness.query_by_role_and_label(Role::Form, BOX).is_none() {
+        harness
+            .get_by_role_and_label(Role::ListBox, "Orbs")
+            .get_by_role_and_label(Role::ListBoxOption, "Noura")
+            .click();
+        settle(harness);
+        wait_until(harness, |harness| {
+            harness.query_by_role_and_label(Role::Form, BOX).is_some()
+        });
+    }
+    send_to_default_orb(harness, message);
+    let mut found = None;
+    wait_until(harness, |harness| {
+        found = harness.state().app().orbs_home().ok().and_then(|home| {
+            home.running
+                .into_iter()
+                .chain(home.done)
+                .find(|row| !seen.contains(&row.id) && row.title == message)
+        });
+        found.is_some()
+    });
+    let row = found.expect("the started run appears");
+    app(harness).open_ai_run(
+        DEFAULT_ORB,
+        Some(&RunRef {
+            run: row.id,
+            chat: row.thread,
+            title: row.title,
+        }),
+        false,
+    );
+    settle(harness);
 }
 
 #[test]
@@ -169,7 +215,7 @@ fn the_run_bar_follows_the_status() {
     settle(harness);
 
     // While it runs: title, Running, location chip and Stop.
-    start_from_home(harness, "Hold the run");
+    start_and_open_run(harness, "Hold the run");
     wait_until(harness, |harness| {
         has_text(harness, "Hold the run") && has_text(harness, "Running")
     });
@@ -185,26 +231,13 @@ fn the_run_bar_follows_the_status() {
     assert!(run_button(harness, "Stop").is_none());
 
     // Done finishes with its answer.
-    harness
-        .get_by_role_and_label(Role::ListBox, "Home")
-        .get_by_role_and_label(Role::ListBoxOption, "Home")
-        .click();
-    settle(harness);
-    wait_until(harness, |harness| {
-        harness.query_by_role_and_label(Role::Form, BOX).is_some()
-    });
-    start_from_home(harness, "Finish the job");
+    start_and_open_run(harness, "Finish the job");
     wait_until(harness, |harness| has_text(harness, "Done"));
     assert!(run_button(harness, "Stop").is_none());
     assert!(has_text(harness, "All done."));
 
     // Waiting for you after a question, with neither Stop nor Continue.
-    harness
-        .get_by_role_and_label(Role::ListBox, "Home")
-        .get_by_role_and_label(Role::ListBoxOption, "Home")
-        .click();
-    settle(harness);
-    start_from_home(harness, "Ask me first");
+    start_and_open_run(harness, "Ask me first");
     wait_until(harness, |harness| has_text(harness, "Waiting for you"));
     assert!(run_button(harness, "Stop").is_none());
     assert!(run_button(harness, "Continue").is_none());
@@ -263,7 +296,7 @@ fn undo_lives_in_files() {
         }
     }));
     settle(harness);
-    start_from_home(harness, "Write the plan");
+    start_and_open_run(harness, "Write the plan");
     wait_until(harness, |harness| has_text(harness, "Done"));
     assert!(opened.root.join("Notes/Plan.md").exists());
 
@@ -389,7 +422,7 @@ fn panel_switches() {
     let harness = &mut opened.harness;
     app(harness).set_ai_client(scripted(|_| say("All done.")));
     settle(harness);
-    start_from_home(harness, "Plan the week");
+    start_and_open_run(harness, "Plan the week");
     wait_until(harness, |harness| has_text(harness, "Done"));
     // The run panel takes the Orb panel's place.
     harness.get_by_role_and_label(Role::Complementary, "Run");

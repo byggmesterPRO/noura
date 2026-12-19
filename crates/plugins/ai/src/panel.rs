@@ -23,6 +23,9 @@ const EFFORT: &str = "orb-effort";
 const TRIGGERS: &str = "orb-triggers";
 const ADD_TRIGGER: &str = "add-trigger";
 const NEW_CHAT: &str = "new-chat";
+const SHOW_ALL: &str = "orb-suggestions-more";
+const START_SUGGESTION: &str = "suggestion-start:";
+const HIDE_SUGGESTION: &str = "suggestion-hide:";
 /// Opens Noura's sheet that approves what the Orb may do.
 const REVIEW: &str = "orb-review";
 pub(crate) const CHATS: &str = "chats";
@@ -238,6 +241,50 @@ pub(crate) fn draw(view: &mut View, state: &State, orb: &Orb, chat: Option<&Chat
     } else {
         draw_activity(view, panel, orb);
     }
+    draw_suggestions(view, state, panel);
+}
+
+/// Suggestions from the workspace: up to three, or all after Show all,
+/// each with Start and Hide.
+fn draw_suggestions(view: &mut View, state: &State, panel: u32) {
+    let Ok(home) = ai::home() else {
+        return;
+    };
+    let all = if state.suggestion_open {
+        ai::suggestions().unwrap_or_default()
+    } else {
+        home.suggested
+    };
+    if all.is_empty() {
+        return;
+    }
+    let count = u32::try_from(all.len()).ok();
+    let section = view.section(panel, "orb-suggested", "Suggested", count, None);
+    for suggestion in &all {
+        view.text(
+            section,
+            &format!("suggestion-title-{}", suggestion.id),
+            &suggestion.title,
+        );
+        view.text(
+            section,
+            &format!("suggestion-reason-{}", suggestion.id),
+            &suggestion.reason,
+        );
+        view.button(
+            section,
+            &format!("{START_SUGGESTION}{}", suggestion.id),
+            "Start",
+        );
+        view.button(
+            section,
+            &format!("{HIDE_SUGGESTION}{}", suggestion.id),
+            "Hide",
+        );
+    }
+    if home.suggested_more && !state.suggestion_open {
+        view.button(section, SHOW_ALL, "Show all");
+    }
 }
 
 /// The Orb's recent runs, with what started each, how it ended and when,
@@ -413,9 +460,17 @@ pub(crate) fn handle(state: &mut State, event: Event) {
         }
         Event::Activated(target) if target.node == "orb-runs" => {
             state.run = Some(target.item);
-            state.home = false;
             state.notice = None;
             state.panel_notice = None;
+        }
+        Event::Pressed(node) if node == SHOW_ALL => state.suggestion_open = true,
+        Event::Pressed(node) if node.starts_with(START_SUGGESTION) => {
+            start_suggestion(state, &node[START_SUGGESTION.len()..]);
+        }
+        Event::Pressed(node) if node.starts_with(HIDE_SUGGESTION) => {
+            state.panel_notice = ai::hide_suggestion(&node[HIDE_SUGGESTION.len()..])
+                .err()
+                .map(|error| reason(&error));
         }
         Event::Selected(target) | Event::Activated(target) if target.node == CHATS => {
             state.chat = Some(target.item);
@@ -504,4 +559,19 @@ fn keep(state: &mut State, chat: &str, revision: &str, retention: Retention) {
     state.panel_notice = ai::set_retention(chat, retention, revision)
         .err()
         .map(|error| reason(&error));
+}
+
+/// Run the default Orb on suggestion `id` and open its run view.
+fn start_suggestion(state: &mut State, id: &str) {
+    state.panel_notice = None;
+    match ai::start_suggestion(id) {
+        Ok(run) => {
+            state.orb = None;
+            state.chat = Some(run.chat.clone());
+            state.new_chat = false;
+            state.runs.insert(run.chat.clone(), run.id.clone());
+            state.run = Some(run.id);
+        }
+        Err(error) => state.panel_notice = Some(reason(&error)),
+    }
 }

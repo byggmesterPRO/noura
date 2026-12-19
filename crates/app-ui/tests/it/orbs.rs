@@ -192,11 +192,6 @@ fn new_orb_names_an_orb_and_the_sidebar_lists_each_with_how_it_stands() {
     let harness = &mut opened.harness;
     assert_eq!(orbs(harness), ["Noura"]);
 
-    harness
-        .get_by_role_and_label(Role::ListBox, "Home")
-        .get_by_role_and_label(Role::ListBoxOption, "Home")
-        .click();
-    settle(harness);
     wait_until(harness, |harness| {
         harness
             .query_by_role_and_label(Role::Button, "New orb")
