@@ -24,10 +24,14 @@ impl Appearance {
     pub const ALL: [Self; 3] = [Self::Light, Self::Dark, Self::MatchSystem];
 
     pub fn title(self) -> &'static str {
+        self.title_in(crate::i18n::Lang::En)
+    }
+
+    pub fn title_in(self, lang: crate::i18n::Lang) -> &'static str {
         match self {
-            Self::Light => "Light",
-            Self::Dark => "Dark",
-            Self::MatchSystem => "Match system",
+            Self::Light => lang.pick("Light", "Clair", "Claro"),
+            Self::Dark => lang.pick("Dark", "Sombre", "Oscuro"),
+            Self::MatchSystem => lang.pick("Match system", "Système", "Según el sistema"),
         }
     }
 
@@ -54,10 +58,14 @@ impl TextSize {
     pub const ALL: [Self; 3] = [Self::Small, Self::Default, Self::Large];
 
     pub fn title(self) -> &'static str {
+        self.title_in(crate::i18n::Lang::En)
+    }
+
+    pub fn title_in(self, lang: crate::i18n::Lang) -> &'static str {
         match self {
-            Self::Small => "Small",
-            Self::Default => "Default",
-            Self::Large => "Large",
+            Self::Small => lang.pick("Small", "Petite", "Pequeña"),
+            Self::Default => lang.pick("Default", "Par défaut", "Normal"),
+            Self::Large => lang.pick("Large", "Grande", "Grande"),
         }
     }
 
@@ -95,10 +103,14 @@ impl LineWidth {
     pub const ALL: [Self; 3] = [Self::Narrow, Self::Default, Self::Full];
 
     pub fn title(self) -> &'static str {
+        self.title_in(crate::i18n::Lang::En)
+    }
+
+    pub fn title_in(self, lang: crate::i18n::Lang) -> &'static str {
         match self {
-            Self::Narrow => "Narrow",
-            Self::Default => "Default",
-            Self::Full => "Full width",
+            Self::Narrow => lang.pick("Narrow", "Étroite", "Estrecho"),
+            Self::Default => lang.pick("Default", "Par défaut", "Normal"),
+            Self::Full => lang.pick("Full width", "Pleine largeur", "Ancho completo"),
         }
     }
 
@@ -135,10 +147,14 @@ impl EditorFont {
     pub const ALL: [Self; 3] = [Self::Sans, Self::Serif, Self::Mono];
 
     pub fn title(self) -> &'static str {
+        self.title_in(crate::i18n::Lang::En)
+    }
+
+    pub fn title_in(self, lang: crate::i18n::Lang) -> &'static str {
         match self {
-            Self::Sans => "Sans",
-            Self::Serif => "Serif",
-            Self::Mono => "Monospace",
+            Self::Sans => lang.pick("Sans", "Sans", "Sans"),
+            Self::Serif => lang.pick("Serif", "Serif", "Serif"),
+            Self::Mono => lang.pick("Monospace", "Monospace", "Monoespaciada"),
         }
     }
 
@@ -169,8 +185,17 @@ impl LanguageChoice {
 
     /// The label shown in Settings. Native names stay in their own language.
     pub fn title(self) -> &'static str {
+        self.title_in(crate::i18n::Lang::En)
+    }
+
+    /// The label shown in Settings, localized for `lang`.
+    pub fn title_in(self, lang: crate::i18n::Lang) -> &'static str {
         match self {
-            Self::System => "System",
+            Self::System => lang.pick(
+                "System default",
+                "Par défaut (système)",
+                "Predeterminado del sistema",
+            ),
             Self::En => "English",
             Self::Fr => "Français",
             Self::Es => "Español",

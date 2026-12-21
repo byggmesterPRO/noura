@@ -132,7 +132,8 @@ pub use app::{
     LinkedNote, Notice, NoticeKind, Origin, Palette, PaletteGroup, PaletteItem, PaletteStatus,
     PluginPlace, Question, Rename, Screen, SearchScope, TRAY_OPEN, TRAY_OPEN_LABEL, TRAY_RUNNING,
     TRAY_STOP_ALL, TRAY_STOP_ALL_LABEL, TRAY_WAITING, TrayAnswer, TrayEntry, TrayMenu,
-    UnsavedPrompt, WaitingAction,
+    UnsavedPrompt, WaitingAction, tray_open_label, tray_running_label, tray_stop_all_label,
+    tray_waiting_label,
 };
 pub use app::{
     SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter, SpeechModelRow, SpeechModelSection,
@@ -299,7 +300,7 @@ pub use remote_images::RemoteImageState;
 pub use search::{SEARCH_LIMIT, SEARCH_PAGE, SearchHit, SearchQuery, SearchState};
 pub use settings::{
     ABOUT_LINKS, AI_SETTINGS_PLUGINS, AboutLink, LICENSE, Settings, SettingsGroup, SettingsSection,
-    THIRD_PARTY_LICENSES, VERSION, settings_section,
+    THIRD_PARTY_LICENSES, VERSION, about_link_title_in, section_title_in, settings_section,
 };
 pub use side_files::SideFileRow;
 pub use system::{ClipboardImage, NoSystem, Platform, System, move_to_system_trash};

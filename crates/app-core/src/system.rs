@@ -28,10 +28,27 @@ impl Platform {
 
     /// The menu item that shows a file or folder in the file manager.
     pub fn reveal_label(self) -> &'static str {
+        self.reveal_label_in(crate::i18n::Lang::En)
+    }
+
+    /// The menu item that shows a file or folder in the file manager, localized for `lang`.
+    pub fn reveal_label_in(self, lang: crate::i18n::Lang) -> &'static str {
         match self {
-            Self::MacOs => "Reveal in Finder",
-            Self::Windows => "Show in Explorer",
-            Self::Linux => "Show in file manager",
+            Self::MacOs => lang.pick(
+                "Reveal in Finder",
+                "Afficher dans le Finder",
+                "Mostrar en el Finder",
+            ),
+            Self::Windows => lang.pick(
+                "Show in Explorer",
+                "Afficher dans l'Explorateur",
+                "Mostrar en el Explorador",
+            ),
+            Self::Linux => lang.pick(
+                "Show in file manager",
+                "Afficher dans les fichiers",
+                "Mostrar en archivos",
+            ),
         }
     }
 

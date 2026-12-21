@@ -98,6 +98,10 @@ impl App {
             // Every window draws with the same preferences.
             self.preferences_seen = self.session.set_preferences(self.key, self.preferences);
             if language_changed {
+                *self
+                    .tray_menu
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                 self.poll_plugins();
             }
         }

@@ -70,6 +70,191 @@ impl Lang {
             Self::Es => "Español",
         }
     }
+
+    /// Full month name for `month` in `1..=12`.
+    pub fn month_name(self, month: i8) -> &'static str {
+        const EN: [&str; 12] = [
+            "January",
+            "February",
+            "March",
+            "April",
+            "May",
+            "June",
+            "July",
+            "August",
+            "September",
+            "October",
+            "November",
+            "December",
+        ];
+        const FR: [&str; 12] = [
+            "janvier",
+            "février",
+            "mars",
+            "avril",
+            "mai",
+            "juin",
+            "juillet",
+            "août",
+            "septembre",
+            "octobre",
+            "novembre",
+            "décembre",
+        ];
+        const ES: [&str; 12] = [
+            "enero",
+            "febrero",
+            "marzo",
+            "abril",
+            "mayo",
+            "junio",
+            "julio",
+            "agosto",
+            "septiembre",
+            "octubre",
+            "noviembre",
+            "diciembre",
+        ];
+        let index = usize::try_from(month.saturating_sub(1))
+            .unwrap_or(0)
+            .min(11);
+        match self {
+            Self::En => EN[index],
+            Self::Fr => FR[index],
+            Self::Es => ES[index],
+        }
+    }
+
+    /// Capitalized month name for headings (`"January"`, `"Janvier"`, `"Enero"`).
+    pub fn month_heading(self, month: i8) -> String {
+        capitalize(self.month_name(month))
+    }
+
+    /// Abbreviated month name for `month` in `1..=12`.
+    pub fn short_month_name(self, month: i8) -> &'static str {
+        const EN: [&str; 12] = [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        ];
+        const FR: [&str; 12] = [
+            "janv.", "févr.", "mars", "avr.", "mai", "juin", "juill.", "août", "sept.", "oct.",
+            "nov.", "déc.",
+        ];
+        const ES: [&str; 12] = [
+            "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic",
+        ];
+        let index = usize::try_from(month.saturating_sub(1))
+            .unwrap_or(0)
+            .min(11);
+        match self {
+            Self::En => EN[index],
+            Self::Fr => FR[index],
+            Self::Es => ES[index],
+        }
+    }
+
+    /// Weekday name with `0 = Monday ..= 6 = Sunday`.
+    pub fn weekday_name(self, monday_zero: usize) -> &'static str {
+        const EN: [&str; 7] = [
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday",
+            "Saturday",
+            "Sunday",
+        ];
+        const FR: [&str; 7] = [
+            "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche",
+        ];
+        const ES: [&str; 7] = [
+            "lunes",
+            "martes",
+            "miércoles",
+            "jueves",
+            "viernes",
+            "sábado",
+            "domingo",
+        ];
+        let index = monday_zero.min(6);
+        match self {
+            Self::En => EN[index],
+            Self::Fr => FR[index],
+            Self::Es => ES[index],
+        }
+    }
+
+    /// Weekday name with `0 = Sunday ..= 6 = Saturday`.
+    pub fn sunday_weekday_name(self, sunday_zero: usize) -> &'static str {
+        let monday_zero = (sunday_zero + 6) % 7;
+        self.weekday_name(monday_zero)
+    }
+
+    /// Formats a day and month (`"3 December"`, `"3 décembre"`, `"3 de diciembre"`).
+    pub fn format_day_month(self, day: i8, month: i8) -> String {
+        let month = self.month_name(month);
+        match self {
+            Self::En => format!("{day} {month}"),
+            Self::Fr => {
+                if day == 1 {
+                    format!("1er {month}")
+                } else {
+                    format!("{day} {month}")
+                }
+            }
+            Self::Es => format!("{day} de {month}"),
+        }
+    }
+
+    /// Formats a day, month, and year (`"3 December 2027"`, `"3 décembre 2027"`, `"3 de diciembre de 2027"`).
+    pub fn format_day_month_year(self, day: i8, month: i8, year: i16) -> String {
+        let month = self.month_name(month);
+        match self {
+            Self::En => format!("{day} {month} {year}"),
+            Self::Fr => {
+                if day == 1 {
+                    format!("1er {month} {year}")
+                } else {
+                    format!("{day} {month} {year}")
+                }
+            }
+            Self::Es => format!("{day} de {month} de {year}"),
+        }
+    }
+
+    /// Formats a long date (`"February 26, 2027"`, `"26 février 2027"`, `"26 de febrero de 2027"`).
+    pub fn format_long_date(self, year: i16, month: i8, day: i8) -> String {
+        match self {
+            Self::En => format!("{} {day}, {year}", self.month_name(month)),
+            Self::Fr | Self::Es => self.format_day_month_year(day, month, year),
+        }
+    }
+
+    /// Formats a short date without year (`"Feb 26"`, `"26 févr."`, `"26 feb"`).
+    pub fn format_short_date(self, month: i8, day: i8) -> String {
+        let short = self.short_month_name(month);
+        match self {
+            Self::En => format!("{short} {day}"),
+            Self::Fr | Self::Es => format!("{day} {short}"),
+        }
+    }
+
+    /// Formats a short date with year (`"Feb 26, 2027"`, `"26 févr. 2027"`, `"26 feb 2027"`).
+    pub fn format_short_date_year(self, year: i16, month: i8, day: i8) -> String {
+        let short = self.short_month_name(month);
+        match self {
+            Self::En => format!("{short} {day}, {year}"),
+            Self::Fr | Self::Es => format!("{day} {short} {year}"),
+        }
+    }
+}
+
+/// Capitalizes the first Unicode scalar value of `text`.
+pub(crate) fn capitalize(text: &str) -> String {
+    let mut chars = text.chars();
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
 }
 
 /// The active locale tag for a saved `choice` and the device's `system`
@@ -142,5 +327,24 @@ mod tests {
         assert_eq!(effective_locale(LanguageChoice::En, Some("fr-CA")), "en");
         assert_eq!(effective_locale(LanguageChoice::Fr, Some("en-US")), "fr");
         assert_eq!(effective_locale(LanguageChoice::Es, None), "es");
+    }
+
+    #[test]
+    fn localized_dates_and_weekdays() {
+        assert_eq!(Lang::En.format_long_date(2027, 2, 26), "February 26, 2027");
+        assert_eq!(Lang::Fr.format_long_date(2027, 2, 26), "26 février 2027");
+        assert_eq!(Lang::Fr.format_long_date(2027, 2, 1), "1er février 2027");
+        assert_eq!(
+            Lang::Es.format_long_date(2027, 2, 26),
+            "26 de febrero de 2027"
+        );
+        assert_eq!(Lang::En.format_short_date(2, 26), "Feb 26");
+        assert_eq!(Lang::Fr.format_short_date(2, 26), "26 févr.");
+        assert_eq!(Lang::Es.format_short_date(2, 26), "26 feb");
+        assert_eq!(Lang::En.weekday_name(0), "Monday");
+        assert_eq!(Lang::Fr.weekday_name(0), "lundi");
+        assert_eq!(Lang::Es.weekday_name(0), "lunes");
+        assert_eq!(Lang::Fr.month_heading(2), "Février");
+        assert_eq!(Lang::Es.month_heading(2), "Febrero");
     }
 }
