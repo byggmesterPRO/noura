@@ -1027,6 +1027,9 @@ impl Ai {
         if let Some(client) = self.commands.toolchain_client() {
             policy = policy.with_read_and_run(client.cache());
         }
+        if let Some(docs_dir) = &self.docs_dir {
+            policy = policy.with_docs_dir(docs_dir);
+        }
         for entry in &path_entries {
             policy = policy.with_path_entry(entry);
         }

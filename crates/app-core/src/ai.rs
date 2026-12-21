@@ -55,6 +55,7 @@ pub mod commands;
 mod compact;
 mod complete;
 pub mod copy;
+pub(crate) mod docs;
 mod files;
 mod history;
 pub(crate) mod home;
@@ -569,6 +570,8 @@ pub(crate) struct Ai {
     orb_checking: Mutex<()>,
     /// What the default Orb asks with, as this device keeps it.
     default_orb: Mutex<orbs::settings::Settings>,
+    /// Materialized read-only bundled docs folder (`$NOURA_DOCS`).
+    docs_dir: Option<PathBuf>,
     /// Who widened each Orb from this device without signing for it.
     orb_edits: orbs::edits::Edits,
     /// This device's signed grants for Orbs.
@@ -726,6 +729,13 @@ impl Ai {
                 )
             });
         let device_secrets = profile_keys.secrets();
+        let docs_dir = match docs::materialize(app_data) {
+            Ok(dir) => Some(dir),
+            Err(error) => {
+                tracing::warn!(%error, "bundled docs didn't materialize");
+                None
+            }
+        };
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         let commands = commands::Commands::new(app_data, system.commands());
         let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -755,6 +765,7 @@ impl Ai {
             orb_threads: Mutex::new(HashMap::new()),
             orb_checking: Mutex::new(()),
             default_orb: Mutex::new(orbs::settings::Settings::load(app_data)),
+            docs_dir,
             orb_edits: orbs::edits::Edits::load(app_data),
             grants: crate::grants::Grants::new(app_data, device_secrets),
             orb_review: Mutex::new(None),

@@ -135,6 +135,8 @@ pub(super) struct Reader<'a> {
     /// though they sit in `.agents/skills`, whatever its `reads` say:
     /// they are instructions, not data.
     pub(super) skills: &'a [String],
+    /// Materialized read-only bundled docs folder (`$NOURA_DOCS`), when present.
+    pub(super) docs_dir: Option<&'a std::path::Path>,
 }
 
 impl Reader<'_> {
@@ -362,6 +364,23 @@ fn read(engine: &WorkspaceEngine, reader: &Reader<'_>, arguments: &Value) -> Set
         (None, Some(path)) => path.trim_start_matches("./").to_owned(),
         _ => return failed(tools::TOOL_FAILED, "Name what to read: a link or a path."),
     };
+    if super::docs::is_docs_path(&path, reader.docs_dir) {
+        return match super::docs::resolve_read(&path, reader.docs_dir) {
+            Some((doc_path, body)) => {
+                let truncated = body.chars().count() > MAX_READ_CHARS;
+                Settled::Answered(
+                    json!({
+                        "path": doc_path,
+                        "body": cut(body, MAX_READ_CHARS),
+                        "readonly": true,
+                        "truncated": truncated,
+                    })
+                    .to_string(),
+                )
+            }
+            None => failed(tools::TOOL_NOT_FOUND, "No bundled doc has that path."),
+        };
+    }
     if super::skills::skill_of(&path, reader.skills) {
         return read_skill_file(engine, &path);
     }

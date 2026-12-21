@@ -327,7 +327,26 @@ impl WorkspaceEngine {
                 }
                 Ok(after)
             }
-            (None, _) => Ok(after),
+            (None, _) => {
+                if workspace_format::declared_property(&after, "id").is_none()
+                    && let Some(object_type) = workspace_format::declared_type(&after)
+                        .filter(|declared| valid_object_type(declared))
+                {
+                    let id = format!(
+                        "{object_type}_{}",
+                        ulid::Ulid::new().to_string().to_lowercase()
+                    );
+                    if let Some(filled) = with_identity(&after, &id, &object_type)
+                        && matches!(
+                            markdown::parse_markdown(relative, &filled),
+                            ParsedMarkdown::Managed(object) if object.id == id
+                        )
+                    {
+                        return Ok(filled);
+                    }
+                }
+                Ok(after)
+            }
         }
     }
 

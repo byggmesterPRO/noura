@@ -1546,6 +1546,7 @@ impl Ai {
                 from: None,
                 may_read: &|_| true,
                 skills: &skills,
+                docs_dir: self.docs_dir.as_deref(),
             };
             return notes::call(&workspace, &reader, tool, &arguments);
         };
@@ -1569,6 +1570,7 @@ impl Ai {
                 from: Some(&orb.relative_path),
                 may_read: &reads,
                 skills: &skills,
+                docs_dir: self.docs_dir.as_deref(),
             };
             return notes::call(&workspace, &reader, tool, &arguments);
         }
