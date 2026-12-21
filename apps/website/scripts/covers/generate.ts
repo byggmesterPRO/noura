@@ -33,7 +33,23 @@ type LogoId =
 	| 'joplin'
 	| 'logseq'
 	| 'trilium'
-	| 'clickup';
+	| 'clickup'
+	| 'craft'
+	| 'evernote'
+	| 'onenote'
+	| 'apple-notes'
+	| 'anytype'
+	| 'capacities'
+	| 'bear'
+	| 'typora'
+	| 'affine'
+	| 'appflowy'
+	| 'upnote'
+	| 'notesnook'
+	| 'standard-notes';
+
+type PngLogoId = 'noura' | 'apple-notes' | 'typora';
+type SvgLogoId = Exclude<LogoId, PngLogoId>;
 
 interface BrandSide {
 	logo: LogoId;
@@ -71,13 +87,24 @@ interface Manifest {
 	covers: ReadonlyArray<CoverEntry>;
 }
 
-const LOGO_COLORS: Record<Exclude<LogoId, 'noura'>, string> = {
+const LOGO_COLORS: Record<SvgLogoId, string> = {
 	obsidian: '#7C3AED',
 	notion: '#0F0F10',
 	joplin: '#1071D3',
 	logseq: '#4EA3A3',
 	trilium: '#16161A',
 	clickup: '#7B68EE',
+	craft: '#030302',
+	evernote: '#00A82D',
+	onenote: '#7719AA',
+	anytype: '#FF6A7B',
+	capacities: '#0F0F10',
+	bear: '#DD4C4F',
+	affine: '#1E96EB',
+	appflowy: '#00B5FF',
+	upnote: '#227CFF',
+	notesnook: '#008837',
+	'standard-notes': '#086DD6',
 };
 
 const LOGO_SCALES: Record<LogoId, number> = {
@@ -88,6 +115,19 @@ const LOGO_SCALES: Record<LogoId, number> = {
 	logseq: 48,
 	trilium: 50,
 	clickup: 48,
+	craft: 46,
+	evernote: 48,
+	onenote: 50,
+	'apple-notes': 66,
+	anytype: 46,
+	capacities: 50,
+	bear: 50,
+	typora: 68,
+	affine: 48,
+	appflowy: 48,
+	upnote: 50,
+	notesnook: 46,
+	'standard-notes': 52,
 };
 
 function escapeHtml(text: string): string {
@@ -395,45 +435,94 @@ async function main(): Promise<void> {
 		throw new Error('Could not find Brave, Chrome, or Chromium executable.');
 	}
 
-	const [fontLatinBuf, fontLatinExtBuf, nouraPngBuf] = await Promise.all([
-		readFile(FONT_LATIN_PATH),
-		readFile(FONT_LATIN_EXT_PATH),
-		readFile(join(LOGOS_DIR, 'noura.png')),
-	]);
+	const [fontLatinBuf, fontLatinExtBuf, nouraPngBuf, appleNotesPngBuf, typoraPngBuf] =
+		await Promise.all([
+			readFile(FONT_LATIN_PATH),
+			readFile(FONT_LATIN_EXT_PATH),
+			readFile(join(LOGOS_DIR, 'noura.png')),
+			readFile(join(LOGOS_DIR, 'apple-notes.png')),
+			readFile(join(LOGOS_DIR, 'typora.png')),
+		]);
 
 	const fontLatinB64 = fontLatinBuf.toString('base64');
 	const fontLatinExtB64 = fontLatinExtBuf.toString('base64');
 	const nouraB64 = nouraPngBuf.toString('base64');
+	const appleNotesB64 = appleNotesPngBuf.toString('base64');
+	const typoraB64 = typoraPngBuf.toString('base64');
 
-	const logoIds: ReadonlyArray<Exclude<LogoId, 'noura'>> = [
+	const svgLogoIds: ReadonlyArray<SvgLogoId> = [
 		'obsidian',
 		'notion',
 		'joplin',
 		'logseq',
 		'trilium',
 		'clickup',
+		'craft',
+		'evernote',
+		'onenote',
+		'anytype',
+		'capacities',
+		'bear',
+		'affine',
+		'appflowy',
+		'upnote',
+		'notesnook',
+		'standard-notes',
 	];
 
 	const nouraDataUrl = `data:image/png;base64,${nouraB64}`;
 
 	const logoMarkup: Record<LogoId, string> = {
 		noura: `<img src="${nouraDataUrl}" width="${LOGO_SCALES.noura}" height="${LOGO_SCALES.noura}" alt="" />`,
+		'apple-notes': `<img src="data:image/png;base64,${appleNotesB64}" width="${LOGO_SCALES['apple-notes']}" height="${LOGO_SCALES['apple-notes']}" alt="" />`,
+		typora: `<img src="data:image/png;base64,${typoraB64}" width="${LOGO_SCALES.typora}" height="${LOGO_SCALES.typora}" alt="" />`,
 		obsidian: '',
 		notion: '',
 		joplin: '',
 		logseq: '',
 		trilium: '',
 		clickup: '',
+		craft: '',
+		evernote: '',
+		onenote: '',
+		anytype: '',
+		capacities: '',
+		bear: '',
+		affine: '',
+		appflowy: '',
+		upnote: '',
+		notesnook: '',
+		'standard-notes': '',
 	};
 
-	for (const id of logoIds) {
+	const FORCE_FILL_IDS: ReadonlySet<SvgLogoId> = new Set(['standard-notes']);
+	const CURRENT_COLOR_IDS: ReadonlySet<SvgLogoId> = new Set(['capacities']);
+
+	for (const id of svgLogoIds) {
 		const rawSvg = await readFile(join(LOGOS_DIR, `${id}.svg`), 'utf8');
 		const size = LOGO_SCALES[id];
 		const color = LOGO_COLORS[id];
-		logoMarkup[id] = rawSvg.replace(
-			'<svg ',
-			`<svg width="${size}" height="${size}" fill="${color}" `,
-		);
+		logoMarkup[id] = rawSvg.replace(/<svg\b([^>]*)>/, (_match, attrs: string) => {
+			let updated = attrs;
+			const hasWidth = /\bwidth=/i.test(updated);
+			if (hasWidth) {
+				updated = updated
+					.replace(/\bwidth="[^"]*"/i, `width="${size}"`)
+					.replace(/\bheight="[^"]*"/i, `height="${size}"`);
+			} else {
+				updated = ` width="${size}" height="${size}"${updated}`;
+			}
+			if (FORCE_FILL_IDS.has(id)) {
+				updated = /\bfill=/i.test(updated)
+					? updated.replace(/\bfill="[^"]*"/i, `fill="${color}"`)
+					: ` fill="${color}"${updated}`;
+			} else if (CURRENT_COLOR_IDS.has(id)) {
+				updated = ` style="color:${color}"${updated}`;
+			} else if (!hasWidth && !/\bfill=/i.test(updated)) {
+				updated = ` fill="${color}"${updated}`;
+			}
+			return `<svg${updated}>`;
+		});
 	}
 
 	await mkdir(OUT_DIR, { recursive: true });
