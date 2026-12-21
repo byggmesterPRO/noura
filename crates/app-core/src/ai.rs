@@ -65,6 +65,7 @@ pub(crate) mod models;
 mod notes;
 pub(crate) mod notices;
 pub(crate) mod orbs;
+pub(crate) mod plugin_proposals;
 pub mod prompt;
 pub mod proposals;
 mod questions;
@@ -536,6 +537,8 @@ struct State {
     browser_waits: Vec<String>,
     /// Staged self-extension proposals waiting for explicit approval.
     proposals: Vec<proposals::SelfExtensionProposal>,
+    /// Staged plugin install proposals waiting for capability approval.
+    plugin_proposals: Vec<plugin_proposals::PluginProposal>,
 }
 
 pub(crate) struct Ai {
@@ -589,6 +592,8 @@ pub(crate) struct Ai {
     weak: std::sync::OnceLock<std::sync::Weak<Self>>,
     /// Materialized read-only bundled docs folder (`$NOURA_DOCS`).
     docs_dir: Option<PathBuf>,
+    /// Plugin service for validating, installing, and hot-loading approved plugins.
+    plugins: Mutex<Option<crate::plugins::PluginService>>,
     /// Who widened each Orb from this device without signing for it.
     orb_edits: orbs::edits::Edits,
     /// This device's signed grants for Orbs.
@@ -792,6 +797,7 @@ impl Ai {
             mcp,
             weak: std::sync::OnceLock::new(),
             docs_dir,
+            plugins: Mutex::new(None),
             orb_edits: orbs::edits::Edits::load(app_data),
             grants: crate::grants::Grants::new(app_data, device_secrets),
             orb_review: Mutex::new(None),
@@ -839,6 +845,10 @@ impl Ai {
         });
         let _ = ai.weak.set(Arc::downgrade(&ai));
         ai
+    }
+
+    pub(crate) fn set_plugins(&self, plugins: crate::plugins::PluginService) {
+        *lock(&self.plugins) = Some(plugins);
     }
 
     /// Whether this device executes Orbs locally or acts only as a client.
