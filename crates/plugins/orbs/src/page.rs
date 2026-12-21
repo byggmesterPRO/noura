@@ -738,8 +738,7 @@ fn draw_web_result(view: &mut View, row: u32, id: &str, shown: Option<sources::S
         Some(sources::Shown::Failed(reason)) => {
             view.text(row, &id, &format!("The web call failed: {reason}"));
         }
-        Some(sources::Shown::Searched(_) | sources::Shown::Read(_) | sources::Shown::Page)
-        | None => {}
+        Some(sources::Shown::Page) | None => {}
     }
 }
 

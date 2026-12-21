@@ -9,13 +9,7 @@ pub(crate) const TOOLS: [&str; 4] = [
     "web_fetch",
 ];
 
-#[cfg_attr(
-    not(test),
-    allow(dead_code, reason = "plain thread tests read old call args")
-)]
 pub(crate) enum Shown {
-    Searched(String),
-    Read(String),
     Sources(Vec<(String, String)>),
     Page,
     Failed(String),

@@ -823,7 +823,7 @@ fn search_for(harness: &mut Ui, query: &str) {
 /// the AI created without asking, in Auto mode, and the answer that names
 /// it, which says `due`.
 fn ask(harness: &mut Ui, question: &str, due: &str) {
-    open_rail_page(harness, "Orbs", Role::Form, MESSAGE);
+    open_rail_page(harness, "Chat", Role::Form, MESSAGE);
     let field = || (Role::MultilineTextInput, MESSAGE);
     harness.get_by_role_and_label(field().0, field().1).focus();
     settle(harness);
@@ -1854,9 +1854,12 @@ fn orbs_next_screens_render_in_light_and_dark() {
             serde_json::json!({ workspace_id: today }).to_string(),
         )
         .unwrap();
+        harness
+            .state_mut()
+            .app_mut()
+            .create_orb("Meetings")
+            .unwrap();
         support::kit::open_page(&mut harness, "Orbs");
-        harness.get_by_role_and_label(Role::Button, "Noura").click();
-        settle(&mut harness);
         wait_until(&mut harness, |harness| {
             harness
                 .query_by_role_and_label(Role::Heading, "Suggested")
