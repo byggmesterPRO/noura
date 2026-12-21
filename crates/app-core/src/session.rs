@@ -24,7 +24,7 @@ use crate::{
     ai::{Ai, ToolBox},
     app::{Change, Listeners},
     links::LinkFiles,
-    plugins::{PluginService, Plugins, SystemClock},
+    plugins::{PluginService, Plugins, SystemClock, SystemLocale},
     preferences::PreferencesStore,
     problems,
     remote_images::RemoteImages,
@@ -281,9 +281,16 @@ impl Session {
                     session.wake_all();
                 }
             }));
-            // Plugins read the time and time zone from the system, which
-            // tests fix.
+            let language = Arc::new(std::sync::RwLock::new(
+                PreferencesStore::new(app_data).load().language,
+            ));
+            // Plugins read the time, time zone, and display locale from the
+            // system and preferences, which tests fix.
             plugins.set_clock(Arc::new(SystemClock(system.clone())));
+            plugins.set_locale(Arc::new(SystemLocale {
+                system: system.clone(),
+                language: language.clone(),
+            }));
             let vault = system.credential_vault();
             let opened = match system.credential_migration_lock_dir() {
                 Some(dir) => {
@@ -347,9 +354,6 @@ impl Session {
             plugins.set_speech(speech.clone());
             let plugin_service = PluginService::new(plugins);
             ai.set_plugins(plugin_service.clone());
-            let language = Arc::new(std::sync::RwLock::new(
-                PreferencesStore::new(app_data).load().language,
-            ));
             let services = Services {
                 writes,
                 updates,

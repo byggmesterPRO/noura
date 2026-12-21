@@ -30,7 +30,8 @@
 //! Each capability interface the plugin calls sits in its own module, such
 //! as [`workspace`], [`objects`] and [`network`], and works only when the
 //! plugin holds its capability. [`clock`] needs none: it gives the instant
-//! now and this device's time zone, the plugin's only clock. Nor does
+//! now and this device's time zone, the plugin's only clock. [`locale`]
+//! needs none either: it returns the active BCP 47 locale tag. Nor does
 //! [`config`], which keeps the plugin's own settings.
 
 // The generated bindings and their `export!` macro name this crate as
@@ -108,6 +109,59 @@ pub mod command_calls {
 /// is the plugin's only clock: WASI's clocks aren't linked.
 pub mod clock {
     pub use crate::noura::plugin::clock::{Reading, now};
+}
+
+/// The active display language and region in Noura. Needs no capability.
+pub mod locale {
+    pub use crate::noura::plugin::locale::current;
+
+    /// A display language supported by Noura's built-in plugins.
+    #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
+    pub enum Lang {
+        #[default]
+        En,
+        Fr,
+        Es,
+    }
+
+    impl Lang {
+        /// The lowercase two-letter code (`"en"`, `"fr"`, `"es"`).
+        pub fn code(self) -> &'static str {
+            match self {
+                Self::En => "en",
+                Self::Fr => "fr",
+                Self::Es => "es",
+            }
+        }
+
+        /// The language a BCP 47 or POSIX locale tag starts with (such as
+        /// `"fr-CA"`, `"fr_FR"`, `"es-MX"`, or `"es-419"`), defaulting to
+        /// [`Lang::En`].
+        pub fn from_tag(tag: &str) -> Self {
+            let tag = tag.trim().to_ascii_lowercase();
+            if tag == "fr" || tag.starts_with("fr-") || tag.starts_with("fr_") {
+                Self::Fr
+            } else if tag == "es" || tag.starts_with("es-") || tag.starts_with("es_") {
+                Self::Es
+            } else {
+                Self::En
+            }
+        }
+
+        /// Picks `en`, `fr`, or `es` for this language.
+        pub fn pick<'a>(self, en: &'a str, fr: &'a str, es: &'a str) -> &'a str {
+            match self {
+                Self::En => en,
+                Self::Fr => fr,
+                Self::Es => es,
+            }
+        }
+    }
+
+    /// The active display language derived from [`current`].
+    pub fn lang() -> Lang {
+        Lang::from_tag(&current())
+    }
 }
 
 /// Opening an object in the note editor, one of the plugin's own pages or
