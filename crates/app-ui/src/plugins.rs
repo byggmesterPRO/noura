@@ -254,7 +254,7 @@ fn details_page(
     let palette = Palette::of(ui.ctx());
     let mut back = false;
     ui.horizontal(|ui| {
-        let response = Btn::new("Plugins")
+        let response = Btn::new(app.lang().pick("Plugins", "Extensions", "Complementos"))
             .icon(icons::BACK)
             .variant(Variant::Ghost)
             .size(Size::Sm)
@@ -349,35 +349,84 @@ fn details_page(
 
 /// Installing from a folder and from a release on GitHub.
 fn install_groups(ui: &mut Ui, app: &mut App, picker: &mut dyn FolderPicker, address: &mut String) {
+    let lang = app.lang();
     let mut pick = false;
-    group(ui, "Install from a folder", |ui| {
-        description(
-            ui,
-            "Choose a folder with plugin.toml. Noura reloads new builds.",
-        );
-        pick = Btn::new("Install from folder\u{2026}").show(ui).clicked();
-    });
-    if pick && let Some(folder) = picker.pick_folder("Choose a plugin folder") {
+    group(
+        ui,
+        lang.pick(
+            "Install from a folder",
+            "Installer depuis un dossier",
+            "Instalar desde una carpeta",
+        ),
+        |ui| {
+            description(
+                ui,
+                lang.pick(
+                    "Choose a folder with plugin.toml. Noura reloads new builds.",
+                    "Choisissez un dossier contenant plugin.toml. Noura recharge les nouvelles versions.",
+                    "Elige una carpeta con plugin.toml. Noura recarga las compilaciones nuevas.",
+                ),
+            );
+            pick = Btn::new(lang.pick(
+                "Install from folder\u{2026}",
+                "Installer depuis un dossier\u{2026}",
+                "Instalar desde carpeta\u{2026}",
+            ))
+            .show(ui)
+            .clicked();
+        },
+    );
+    if pick
+        && let Some(folder) = picker.pick_folder(lang.pick(
+            "Choose a plugin folder",
+            "Choisir un dossier d'extension",
+            "Elegir una carpeta de complemento",
+        ))
+    {
         app.review_plugin(PluginSource::Folder(folder));
     }
     let mut download = false;
-    group(ui, "Install from GitHub", |ui| {
-        description(ui, "Review requested permissions before installing.");
-        let typed = !address.trim().is_empty();
-        ui.horizontal(|ui| {
-            let button = Btn::new("Install from GitHub\u{2026}").enabled(typed);
-            let field = ui
-                .add(
-                    TextEdit::singleline(address)
-                        .hint_text("https://github.com/owner/plugin/releases/tag/v1.0.0")
-                        .desired_width(button.room_before(ui)),
-                )
-                .accessible_name("Release address");
-            download =
-                typed && field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
-            download |= button.show(ui).clicked();
-        });
-    });
+    group(
+        ui,
+        lang.pick(
+            "Install from GitHub",
+            "Installer depuis GitHub",
+            "Instalar desde GitHub",
+        ),
+        |ui| {
+            description(
+                ui,
+                lang.pick(
+                    "Review requested permissions before installing.",
+                    "Vérifiez les autorisations demandées avant l'installation.",
+                    "Revisa los permisos solicitados antes de instalar.",
+                ),
+            );
+            let typed = !address.trim().is_empty();
+            ui.horizontal(|ui| {
+                let button = Btn::new(lang.pick(
+                    "Install from GitHub\u{2026}",
+                    "Installer depuis GitHub\u{2026}",
+                    "Instalar desde GitHub\u{2026}",
+                ))
+                .enabled(typed);
+                let field = ui
+                    .add(
+                        TextEdit::singleline(address)
+                            .hint_text("https://github.com/owner/plugin/releases/tag/v1.0.0")
+                            .desired_width(button.room_before(ui)),
+                    )
+                    .accessible_name(lang.pick(
+                        "Release address",
+                        "Adresse de la version",
+                        "Dirección de la versión",
+                    ));
+                download =
+                    typed && field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
+                download |= button.show(ui).clicked();
+            });
+        },
+    );
     if download {
         app.review_plugin(PluginSource::Release(address.to_owned()));
     }

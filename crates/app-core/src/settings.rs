@@ -188,7 +188,9 @@ pub fn section_title_in(id: &str, lang: crate::i18n::Lang) -> Option<&'static st
         settings_section::ABOUT => lang.pick("About Noura", "À propos de Noura", "Acerca de Noura"),
         settings_section::AI => "AI",
         settings_section::SPEECH => lang.pick("Speech", "Voix", "Voz"),
-        settings_section::AI_TOOLS => lang.pick("MCP Server", "Serveur MCP", "Servidor MCP"),
+        settings_section::AI_TOOLS => {
+            lang.pick("External tools", "Outils externes", "Herramientas externas")
+        }
         _ => return None,
     })
 }

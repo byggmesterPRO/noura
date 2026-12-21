@@ -194,7 +194,7 @@ pub(crate) fn section(
         AccountPhase::Recovering(review) => recovering(ui, review, &mut actions),
         AccountPhase::SignedIn(signed_in) => {
             download_listed = workspaces_group(ui, &screen, signed_in, &mut actions, picker);
-            signed_in_section(ui, &screen, signed_in, &mut actions, picker);
+            signed_in_section(ui, &screen, signed_in, &mut actions, picker, app.lang());
         }
         AccountPhase::Retired { .. } => {
             group(ui, "Your account\u{2019}s devices were reset", |ui| {
@@ -661,6 +661,7 @@ fn signed_in_section(
     view: &SignedInView,
     actions: &mut Vec<AccountAction>,
     picker: &mut dyn FolderPicker,
+    lang: app_core::i18n::Lang,
 ) {
     group(ui, "Server", |ui| {
         ui.add(egui::Label::new(&screen.server).selectable(true));
@@ -838,36 +839,64 @@ fn signed_in_section(
             }
         }
     });
-    group(ui, "Sign out", |ui| match &view.sign_out {
-        Some(confirm) => {
-            if confirm.last_device {
-                alert(
+    group(
+        ui,
+        lang.pick("Sign out", "Déconnexion", "Cerrar sesión"),
+        |ui| match &view.sign_out {
+            Some(confirm) => {
+                if confirm.last_device {
+                    alert(
                     ui,
-                    "This is your last device. After you sign out, you need your recovery kit or a device reset to read synced data.",
+                    lang.pick(
+                        "This is your last device. After you sign out, you need your recovery kit or a device reset to read synced data.",
+                        "C'est votre dernier appareil. Après la déconnexion, il vous faudra votre trousse de récupération ou une réinitialisation pour lire les données synchronisées.",
+                        "Este es tu último dispositivo. Después de cerrar sesión, necesitarás tu kit de recuperación o restablecer el dispositivo para leer los datos sincronizados.",
+                    ),
                 );
-            }
-            ui.label("Sync stops on this computer. Your files stay as they are.");
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = SPACE_8;
-                if btn(ui, "Sign out", Variant::Destructive, true) {
-                    actions.push(AccountAction::ConfirmSignOut);
                 }
-                if btn(ui, "Cancel", Variant::Ghost, true) {
-                    actions.push(AccountAction::CancelSignOut);
-                }
-            });
-        }
-        None => {
-            if btn(ui, "Sign out", Variant::Destructive, true) {
-                actions.push(AccountAction::SignOut);
+                ui.label(lang.pick(
+                "Sync stops on this computer. Your files stay as they are.",
+                "La synchronisation s'arrête sur cet ordinateur. Vos fichiers restent inchangés.",
+                "La sincronización se detiene en este equipo. Tus archivos permanecen intactos.",
+            ));
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = SPACE_8;
+                    if btn(
+                        ui,
+                        lang.pick("Sign out", "Se déconnecter", "Cerrar sesión"),
+                        Variant::Destructive,
+                        true,
+                    ) {
+                        actions.push(AccountAction::ConfirmSignOut);
+                    }
+                    if btn(
+                        ui,
+                        lang.pick("Cancel", "Annuler", "Cancelar"),
+                        Variant::Ghost,
+                        true,
+                    ) {
+                        actions.push(AccountAction::CancelSignOut);
+                    }
+                });
             }
-        }
-    });
+            None => {
+                if btn(
+                    ui,
+                    lang.pick("Sign out", "Se déconnecter", "Cerrar sesión"),
+                    Variant::Destructive,
+                    true,
+                ) {
+                    actions.push(AccountAction::SignOut);
+                }
+            }
+        },
+    );
     let delete_confirm_id = ui.make_persistent_id("account-delete-account-confirm");
     let was_confirming = ui.data(|data| data.get_temp::<bool>(delete_confirm_id).unwrap_or(false));
     let mut delete_confirm = was_confirming;
-    group(ui, "Delete account", |ui| {
-        if btn(ui, "Delete account", Variant::Destructive, !screen.busy) {
+    let delete_label = lang.pick("Delete account", "Supprimer le compte", "Eliminar cuenta");
+    group(ui, delete_label, |ui| {
+        if btn(ui, delete_label, Variant::Destructive, !screen.busy) {
             delete_confirm = true;
         }
     });
@@ -876,19 +905,30 @@ fn signed_in_section(
             .show(ui.ctx(), |ui| {
                 let builder = UiBuilder::new()
                     .accessibility_role(Role::Dialog)
-                    .accessibility_label("Delete account");
+                    .accessibility_label(delete_label);
                 ui.bounded_scope(builder, |ui| {
                     ui.set_width(380.0);
-                    crate::common::dialog_title(ui, "Delete account?");
+                    crate::common::dialog_title(
+                        ui,
+                        lang.pick(
+                            "Delete account?",
+                            "Supprimer le compte ?",
+                            "¿Eliminar cuenta?",
+                        ),
+                    );
                     description(
                         ui,
-                        "This permanently deletes your cloud account and synced copies, while files on this computer stay intact.",
+                        lang.pick(
+                            "This permanently deletes your cloud account and synced copies, while files on this computer stay intact.",
+                            "Cela supprime définitivement votre compte infonuagique et les copies synchronisées. Les fichiers sur cet ordinateur restent intacts.",
+                            "Esto elimina permanentemente tu cuenta en la nube y las copias sincronizadas. Los archivos en este equipo permanecen intactos.",
+                        ),
                     );
                     let pressed = crate::common::dialog_footer(
                         ui,
                         vec![
-                            Btn::new("Cancel"),
-                            Btn::new("Delete account")
+                            Btn::new(lang.pick("Cancel", "Annuler", "Cancelar")),
+                            Btn::new(delete_label)
                                 .variant(Variant::Destructive)
                                 .enabled(!screen.busy),
                         ],

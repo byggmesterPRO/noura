@@ -15,9 +15,6 @@ use crate::{
     },
 };
 
-/// The heading of the list, and its name for screen readers.
-pub(crate) const TITLE: &str = "Waiting for you";
-
 /// What the windows that drew Waiting for you this frame note, so a plain
 /// chat's call waits in the list rather than on a sheet of its own.
 #[derive(Clone, Copy, Default)]
@@ -40,18 +37,20 @@ pub(crate) fn drawn(ctx: &egui::Context) -> bool {
 /// Waiting for you: its heading with the count, then a card per item,
 /// newest first. Draws nothing while nothing waits.
 pub(crate) fn list(ui: &mut Ui, app: &mut App) {
+    let lang = app.lang();
     let items = app.waiting();
     if items.is_empty() {
         return;
     }
     note_drawn(ui);
+    let title = lang.pick("Waiting for you", "En attente", "Esperando tu respuesta");
     let count = u32::try_from(items.len()).ok();
-    crate::plugin_view::section_header_with_icon(ui, TITLE, count, None, Some(crate::icons::AI));
+    crate::plugin_view::section_header_with_icon(ui, title, count, None, Some(crate::icons::AI));
     let details: Vec<String> = items.iter().map(|item| app.waiting_detail(item)).collect();
     let mut pressed = None;
     let builder = UiBuilder::new()
         .accessibility_role(Role::List)
-        .accessibility_label(TITLE);
+        .accessibility_label(title);
     // Every card takes the list's width, measured once, as a card's border
     // would widen the room the next one measures.
     let width = ui.available_width();
@@ -59,7 +58,7 @@ pub(crate) fn list(ui: &mut Ui, app: &mut App) {
         ui.spacing_mut().item_spacing.y = SPACE_8;
         for (item, detail) in items.iter().zip(&details) {
             ui.push_id(&item.id, |ui| {
-                if let Some(action) = card(ui, item, detail, width) {
+                if let Some(action) = card(ui, item, detail, width, lang) {
                     pressed = Some((item.clone(), action));
                 }
             });
@@ -74,9 +73,15 @@ pub(crate) fn list(ui: &mut Ui, app: &mut App) {
 
 /// One item's card, `width` wide border included. Returns the action you
 /// pressed.
-fn card(ui: &mut Ui, item: &WaitingItem, detail: &str, width: f32) -> Option<WaitingAction> {
+fn card(
+    ui: &mut Ui,
+    item: &WaitingItem,
+    detail: &str,
+    width: f32,
+    lang: app_core::i18n::Lang,
+) -> Option<WaitingAction> {
     let palette = Palette::of(ui.ctx());
-    let line = item.line();
+    let line = item.line_in(lang);
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
         .accessibility_label(format!("{line}, {}", item.orb.name));
@@ -148,7 +153,12 @@ fn card(ui: &mut Ui, item: &WaitingItem, detail: &str, width: f32) -> Option<Wai
                         if let WaitingKind::PluginProposal { proposal } = &item.kind {
                             ui.add_space(SPACE_4);
                             let caps = if proposal.capabilities.is_empty() {
-                                "No extra capabilities requested.".to_owned()
+                                lang.pick(
+                                    "No extra capabilities requested.",
+                                    "Aucune autorisation supplémentaire demandée.",
+                                    "No se solicitaron permisos adicionales.",
+                                )
+                                .to_owned()
                             } else {
                                 proposal
                                     .capabilities
