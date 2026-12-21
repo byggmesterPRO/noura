@@ -200,6 +200,8 @@ pub const KERNEL_TOOLS: &[(&str, Effect)] = &[
     ("read", Effect::Read),
     ("write", Effect::Change),
     ("edit", Effect::Change),
+    // Staging a self-extension proposal writes nothing until you approve it.
+    ("propose_change", Effect::Read),
     // A question only waits for you and changes no workspace file.
     ("ask", Effect::Read),
     ("web_search", Effect::Read),

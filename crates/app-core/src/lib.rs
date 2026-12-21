@@ -101,6 +101,7 @@ pub use ai::orbs::panel::{
     ANYWHERE as RUNS_ANYWHERE, CapabilityChoice, OrbCapabilities, RunsOnPlace,
 };
 pub use ai::prompt::{RULES as AI_PROMPT_RULES, Rule as AiPromptRule};
+pub use ai::proposals::SelfExtensionProposal;
 #[cfg(feature = "test-hooks")]
 pub use ai::run::machine::RunState;
 pub use ai::skills::SkillRow;

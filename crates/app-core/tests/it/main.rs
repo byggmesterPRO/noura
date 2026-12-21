@@ -117,6 +117,7 @@ mod preferences;
 mod project_board;
 mod projects;
 mod prompt;
+mod proposals;
 mod quick_open;
 mod rail;
 mod recovery;

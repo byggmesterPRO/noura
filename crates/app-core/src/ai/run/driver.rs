@@ -129,6 +129,7 @@ impl Ai {
     /// `bash_poll` on desktop, and the web tools while web search works.
     pub(crate) fn plain_tools(&self) -> Result<Vec<AiToolDefinition>, ServiceError> {
         let mut tools = self.workspace_tools()?;
+        tools.push(super::super::proposals::definition());
         if self.web_ready() {
             tools.extend(orbs::web_tools());
         }

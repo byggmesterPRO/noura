@@ -65,6 +65,7 @@ mod notes;
 pub(crate) mod notices;
 pub(crate) mod orbs;
 pub mod prompt;
+pub mod proposals;
 mod questions;
 pub(crate) mod run;
 pub(crate) mod run_view;
@@ -525,6 +526,8 @@ struct State {
     /// The runs that wait for you to sign in or pay in their browsers,
     /// oldest first.
     browser_waits: Vec<String>,
+    /// Staged self-extension proposals waiting for explicit approval.
+    proposals: Vec<proposals::SelfExtensionProposal>,
 }
 
 pub(crate) struct Ai {
@@ -1442,6 +1445,9 @@ impl Ai {
         }
         for run in &state.browser_waits {
             run.hash(&mut hasher);
+        }
+        for proposal in &state.proposals {
+            proposal.id.hash(&mut hasher);
         }
         #[cfg(all(
             feature = "test-hooks",

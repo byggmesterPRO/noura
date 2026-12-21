@@ -1530,6 +1530,9 @@ impl Ai {
                 )
             },
         );
+        if super::proposals::is_proposal_tool(tool) {
+            return self.propose_call(run, &engine, orb_id.as_deref(), &arguments);
+        }
         if super::files::is_own(tool) {
             return self.files_call(run, &engine, orb_id.as_deref(), tool, &arguments);
         }

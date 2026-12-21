@@ -262,7 +262,7 @@ pub fn step_icon(tool: &str) -> StepIcon {
         "web_search" | "web_fetch" => StepIcon::Web,
         "read" => StepIcon::Read,
         "write" => StepIcon::Write,
-        "edit" => StepIcon::Edit,
+        "edit" | "propose_change" => StepIcon::Edit,
         "ask" => StepIcon::Ask,
         "bash" => StepIcon::Command,
         "search" | "list" => StepIcon::Notes,
@@ -333,6 +333,10 @@ pub fn ask_with(tool: &str, arguments: &str, plugin: Option<&PluginWords>) -> St
             Some(path) => format!("Editing {path}"),
             None => "Editing a file".to_owned(),
         },
+        "propose_change" => match field("path") {
+            Some(path) => format!("Proposing changes to {path}"),
+            None => "Proposing a change".to_owned(),
+        },
         "web_search" => match field("query") {
             Some(query) => format!("Searched the web for \u{201c}{query}\u{201d}"),
             None => "Searched the web".to_owned(),
@@ -386,6 +390,10 @@ pub fn doing_with(tool: &str, arguments: &str, plugin: Option<&PluginWords>) -> 
         "edit" => match field("path") {
             Some(path) => format!("Editing {path}"),
             None => "Editing a file".to_owned(),
+        },
+        "propose_change" => match field("path") {
+            Some(path) => format!("Proposing changes to {path}"),
+            None => "Proposing a change".to_owned(),
         },
         "search" => "Searching notes".to_owned(),
         "list" => "Listing notes".to_owned(),
@@ -458,6 +466,10 @@ pub fn done_with(
         "edit" => match field("path") {
             Some(path) => format!("Edited {path}"),
             None => "Edited a file".to_owned(),
+        },
+        "propose_change" => match field("path") {
+            Some(path) => format!("Proposed changes to {path}"),
+            None => "Proposed a change".to_owned(),
         },
         "search" => "Searched notes".to_owned(),
         "list" => "Listed notes".to_owned(),
