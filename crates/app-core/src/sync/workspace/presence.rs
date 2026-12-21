@@ -232,11 +232,9 @@ impl WorkspaceSync {
                 .is_none_or(|(sent, at)| {
                     *sent != executor || now.saturating_duration_since(*at) >= CURSOR_REFRESH
                 });
-            if due {
-                if let Some(frame) = self.executor_presence_record(session, &executor)? {
-                    frames.push(frame);
-                    self.presence.executor_sent = Some((executor, now));
-                }
+            if due && let Some(frame) = self.executor_presence_record(session, &executor)? {
+                frames.push(frame);
+                self.presence.executor_sent = Some((executor, now));
             }
         }
         Ok(frames)

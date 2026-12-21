@@ -1482,8 +1482,8 @@ impl Ai {
         let run_title = record
             .and_then(|record| record.title.clone())
             .unwrap_or_else(|| orb_title.clone());
-        let (plugin_id, tool_name) = tools::split(&pending.tool)
-            .map_or_else(|| ("noura", pending.tool.as_str()), |pair| pair);
+        let (plugin_id, tool_name) =
+            tools::split(&pending.tool).unwrap_or(("noura", pending.tool.as_str()));
         let scopes: Vec<ApprovalScope> = pending
             .scopes
             .iter()

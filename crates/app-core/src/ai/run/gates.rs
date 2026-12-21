@@ -1351,12 +1351,12 @@ impl Ai {
         let scopes = ask
             .scopes
             .iter()
-            .filter_map(|scope| match scope {
-                ApprovalScope::Once => Some("once".to_owned()),
-                ApprovalScope::Run => Some("run".to_owned()),
-                ApprovalScope::Hour => Some("hour".to_owned()),
-                ApprovalScope::Today => Some("today".to_owned()),
-                ApprovalScope::Always => Some("always".to_owned()),
+            .map(|scope| match scope {
+                ApprovalScope::Once => "once".to_owned(),
+                ApprovalScope::Run => "run".to_owned(),
+                ApprovalScope::Hour => "hour".to_owned(),
+                ApprovalScope::Today => "today".to_owned(),
+                ApprovalScope::Always => "always".to_owned(),
             })
             .collect();
         let details = ask
