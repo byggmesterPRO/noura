@@ -856,7 +856,7 @@ fn ask(harness: &mut Ui, question: &str, due: &str) {
 const CREATED: &str = "Created a task";
 
 /// The AI page's message box.
-const MESSAGE: &str = "Message Noura";
+const MESSAGE: &str = "Ask anything";
 
 /// The screenshots on noura.app, in light, in a macOS window with the
 /// buttons AppKit adds: `files`, the relaunch note beside the tree,
@@ -1187,7 +1187,10 @@ fn done_record(id: &str, title: &str, quiet: bool) -> String {
 fn orbs_waiting_and_sheets_render_in_light_and_dark() {
     for theme in [Theme::Light, Theme::Dark] {
         let stage = scenes::Stage::workspace("Studio").platform(app_core::Platform::MacOs);
-        if stage.install(&[support::plugins::AI], true).is_none() {
+        if stage
+            .install(&[support::plugins::CHAT, support::plugins::ORBS], true)
+            .is_none()
+        {
             return;
         }
         support::set_up_provider(stage.app_data());
@@ -1510,7 +1513,10 @@ fn the_approval_sheet_renders_in_light_and_dark() {
     ];
     for theme in [Theme::Light, Theme::Dark] {
         let stage = scenes::Stage::workspace("Studio").platform(app_core::Platform::MacOs);
-        if stage.install(&[support::plugins::AI], true).is_none() {
+        if stage
+            .install(&[support::plugins::CHAT, support::plugins::ORBS], true)
+            .is_none()
+        {
             return;
         }
         let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
@@ -1613,7 +1619,8 @@ fn the_polish_screens_render() {
             .install(
                 &[
                     support::plugins::TASKS,
-                    support::plugins::AI,
+                    support::plugins::CHAT,
+                    support::plugins::ORBS,
                     support::plugins::DICTATION,
                     support::plugins::TRANSCRIPTION,
                 ],
@@ -1687,7 +1694,7 @@ fn the_polish_screens_render() {
         harness
             .state_mut()
             .app_mut()
-            .show_plugin_details(Some("ai"));
+            .show_plugin_details(Some("orbs"));
         settle(&mut harness);
         let local = harness.get_by_role_and_label(Role::Button, "Local or custom");
         local.scroll_to_me();
@@ -1812,7 +1819,10 @@ fn the_polish_screens_render() {
 fn orbs_next_screens_render_in_light_and_dark() {
     for theme in [Theme::Light, Theme::Dark] {
         let stage = scenes::Stage::workspace("Studio").platform(app_core::Platform::MacOs);
-        if stage.install(&[support::plugins::AI], true).is_none() {
+        if stage
+            .install(&[support::plugins::CHAT, support::plugins::ORBS], true)
+            .is_none()
+        {
             return;
         }
         support::set_up_provider(stage.app_data());

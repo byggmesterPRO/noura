@@ -31,7 +31,7 @@ use egui_kittest::{Harness, kittest::Queryable as _};
 use super::{
     FakePicker, FakeProbe, FakeSystem, builder, create_workspace, edge_to_edge,
     files::{self, note, project, task},
-    plugins::{self, AI, CALENDAR, DICTATION, PROJECTS, Shipped, TASKS, TRANSCRIPTION},
+    plugins::{self, CALENDAR, CHAT, DICTATION, ORBS, PROJECTS, Shipped, TASKS, TRANSCRIPTION},
     set_up_provider, settle, test_window, wait_until,
 };
 
@@ -471,7 +471,7 @@ const MAC_PROGRAM: &str = "/Applications/Noura.app/Contents/MacOS/noura";
 /// the MCP server installed. `None` when a plugin isn't built.
 pub fn website(how: Draw, stage: Stage, answers: Answers) -> Option<Scene> {
     let stage = write_studio_calendar(stage).platform(Platform::MacOs);
-    stage.install(&[TASKS, CALENDAR, PROJECTS, AI], true)?;
+    stage.install(&[TASKS, CALENDAR, PROJECTS, CHAT, ORBS], true)?;
     stage.install(&[DICTATION, TRANSCRIPTION], false)?;
     set_up_provider(stage.app_data());
     let stage = stage.on_launch(move |app| {
