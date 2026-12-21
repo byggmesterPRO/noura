@@ -6,7 +6,7 @@ use plugin_sdk::{
     ai::{self, Effort, Orb, OrbRunStatus, OrbState},
 };
 
-/// The default Orb's ID, which has no file.
+/// The internal default Orb's ID, filtered out of the Orbs UI.
 pub(crate) const DEFAULT_ORB: &str = "orb_00000000000000000000000000";
 
 /// The colors an Orb without one of its own takes, by its ID, so each
@@ -20,26 +20,15 @@ const COLORS: [Color; 6] = [
     Color::Brown,
 ];
 
-/// The default Orb as the page shows it when Noura can't list the Orbs.
-pub(crate) fn default_orb() -> Orb {
-    Orb {
-        id: DEFAULT_ORB.to_owned(),
-        title: "Noura".to_owned(),
-        revision: String::new(),
-        avatar: None,
-        color: None,
-        provider: None,
-        model: None,
-        effort: None,
-        state: OrbState::Idle,
-        thread: None,
-        tools: Vec::new(),
-        triggers: Vec::new(),
-        problem: None,
-    }
+/// Custom Orbs only, excluding the internal default Orb handle.
+pub(crate) fn custom_orbs() -> Result<Vec<Orb>, plugin_sdk::Error> {
+    ai::orbs().map(|orbs| {
+        orbs.into_iter()
+            .filter(|orb| orb.id != DEFAULT_ORB)
+            .collect()
+    })
 }
 
-/// The palette color an Orb's file names.
 fn color_named(name: &str) -> Option<Color> {
     Some(match name {
         "red" => Color::Red,
@@ -54,7 +43,6 @@ fn color_named(name: &str) -> Option<Color> {
     })
 }
 
-/// The Orb's color: its own, or the one its ID picks.
 pub(crate) fn color(orb: &Orb) -> Color {
     if let Some(color) = orb.color.as_deref().and_then(color_named) {
         return color;
@@ -62,16 +50,12 @@ pub(crate) fn color(orb: &Orb) -> Color {
     if orb.id == DEFAULT_ORB {
         return Color::Blue;
     }
-    // 32-bit arithmetic, as WebAssembly computes it, here and in tests on
-    // a 64-bit computer alike; the kernel's approval sheet computes the
-    // same.
     let sum = orb.id.bytes().fold(0u32, |sum, byte| {
         sum.wrapping_mul(31).wrapping_add(u32::from(byte))
     });
     COLORS[usize::try_from(sum % COLORS.len() as u32).unwrap_or(0)]
 }
 
-/// The Orb's avatar: its color, and its own emoji or letters when set.
 pub(crate) fn avatar(orb: &Orb) -> Avatar {
     let text = orb.avatar.clone().filter(|text| !text.trim().is_empty());
     Avatar {
@@ -80,8 +64,6 @@ pub(crate) fn avatar(orb: &Orb) -> Avatar {
     }
 }
 
-/// The dot that says how the Orb stands, when it isn't just idle: its
-/// words and color. `failed` says its last run failed.
 pub(crate) fn status(orb: &Orb, failed: bool) -> Option<(&'static str, Color)> {
     match orb.state {
         OrbState::Working => Some(("Working", Color::Blue)),
@@ -94,7 +76,6 @@ pub(crate) fn status(orb: &Orb, failed: bool) -> Option<(&'static str, Color)> {
     }
 }
 
-/// An effort's choice ID, as an Orb's file names it.
 pub(crate) fn effort_id(effort: Effort) -> &'static str {
     match effort {
         Effort::Off => "off",
@@ -119,7 +100,6 @@ pub(crate) fn effort_named(id: &str) -> Option<Effort> {
         .find(|effort| effort_id(*effort) == id)
 }
 
-/// A run's status in a word.
 pub(crate) fn run_status(status: OrbRunStatus, quiet: bool) -> &'static str {
     match status {
         OrbRunStatus::Running => "Running",
@@ -130,8 +110,6 @@ pub(crate) fn run_status(status: OrbRunStatus, quiet: bool) -> &'static str {
     }
 }
 
-/// How long before `now` the instant `then` was, both in RFC 3339:
-/// `Now`, `12 min ago`, `3 h ago` or `4 d ago`.
 pub(crate) fn ago(then: &str, now: &str) -> Option<String> {
     let seconds = seconds(now)? - seconds(then)?;
     let minutes = seconds.max(0) / 60;
@@ -143,8 +121,6 @@ pub(crate) fn ago(then: &str, now: &str) -> Option<String> {
     })
 }
 
-/// Seconds since 1970 of an RFC 3339 instant, such as
-/// `2026-11-21T12:00:00Z` or `2026-11-21T07:00:00.5-05:00`.
 fn seconds(instant: &str) -> Option<i64> {
     let (date, time) = instant.split_once('T')?;
     let mut parts = date.splitn(3, '-').map(str::parse::<i64>);
@@ -170,7 +146,6 @@ fn seconds(instant: &str) -> Option<i64> {
             sign * (hours.parse::<i64>().ok()? * 3600 + minutes.parse::<i64>().ok()? * 60)
         }
     };
-    // Days from the civil date, after Howard Hinnant's algorithm.
     let year = if month <= 2 { year - 1 } else { year };
     let era = year.div_euclid(400);
     let of_era = year - era * 400;
@@ -180,20 +155,15 @@ fn seconds(instant: &str) -> Option<i64> {
     Some(days * 86_400 + hour * 3600 + minute * 60 + second - offset)
 }
 
-/// The models' choice ID for `model` of `provider`: both, as JSON, so
-/// neither needs a separator it can't hold.
 pub(crate) fn model_id(provider: &str, model: &str) -> String {
     serde_json::json!([provider, model]).to_string()
 }
 
-/// The provider and model a models' choice ID names.
 pub(crate) fn model_named(id: &str) -> Option<(String, String)> {
     let [provider, model]: [String; 2] = serde_json::from_str(id).ok()?;
     Some((provider, model))
 }
 
-/// The provider an Orb asks: its own, when you still have it, or your
-/// first.
 pub(crate) fn provider_of(orb: &Orb, providers: &[ai::Provider]) -> Option<ai::Provider> {
     orb.provider
         .as_deref()
@@ -205,6 +175,24 @@ pub(crate) fn provider_of(orb: &Orb, providers: &[ai::Provider]) -> Option<ai::P
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn sample(id: &str) -> Orb {
+        Orb {
+            id: id.to_owned(),
+            title: "Sample".to_owned(),
+            revision: String::new(),
+            avatar: None,
+            color: None,
+            provider: None,
+            model: None,
+            effort: None,
+            state: OrbState::Idle,
+            thread: None,
+            tools: Vec::new(),
+            triggers: Vec::new(),
+            problem: None,
+        }
+    }
 
     #[test]
     fn a_run_reads_as_how_long_ago_it_started() {
@@ -223,8 +211,6 @@ mod tests {
         assert_eq!(ago("yesterday", now), None);
     }
 
-    /// The colors Orbs without one of their own take, as the kernel's
-    /// approval sheet's test lists them.
     #[test]
     fn an_orb_s_color_follows_its_id() {
         for (id, expected) in [
@@ -235,32 +221,21 @@ mod tests {
             ("orb_01j0000000000000000000000a", Color::Red),
             ("orb_01hzzzzzzzzzzzzzzzzzzzzzzz", Color::Brown),
         ] {
-            let orb = Orb {
-                id: id.to_owned(),
-                ..default_orb()
-            };
-            assert_eq!(color(&orb), expected, "{id}");
+            assert_eq!(color(&sample(id)), expected, "{id}");
         }
     }
 
     #[test]
     fn an_orb_s_avatar_only_sets_text_when_configured() {
-        let default = default_orb();
-        assert_eq!(avatar(&default).text, None);
-        assert_eq!(avatar(&default).color, Some(Color::Blue));
+        let mut orb = sample("orb_01jd8x3k9q2m7v4c6b1n0p5r8t");
+        assert_eq!(avatar(&orb).text, None);
+        assert_eq!(avatar(&orb).color, Some(Color::Green));
 
-        let custom = Orb {
-            avatar: Some("📒".to_owned()),
-            ..default_orb()
-        };
-        assert_eq!(avatar(&custom).text.as_deref(), Some("📒"));
-        assert_eq!(avatar(&custom).color, Some(Color::Blue));
+        orb.avatar = Some("📒".to_owned());
+        assert_eq!(avatar(&orb).text.as_deref(), Some("📒"));
 
-        let blank = Orb {
-            avatar: Some("   ".to_owned()),
-            ..default_orb()
-        };
-        assert_eq!(avatar(&blank).text, None);
+        orb.avatar = Some("   ".to_owned());
+        assert_eq!(avatar(&orb).text, None);
     }
 
     #[test]

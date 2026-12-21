@@ -1,16 +1,14 @@
-//! The run view (tickets 13 and 15): the run bar with the Orb's pill,
-//! title, status, location chip and Stop or Continue; the Thread with one
-//! line per step and a composer to reply in the same run; and the run
-//! panel with Browser, Plan, Files with Undo run, and Sources. Noura
-//! builds the view and words every step; the plugin lays them out.
+//! The run view for a plain chat run: run bar with location chip and
+//! Stop/Continue, step thread, composer, and the run panel with Browser,
+//! Plan, Files with Undo run, and Sources.
 
 use plugin_sdk::{
-    ActivityState, Event, Icon, MessageAuthor, Node, Value, View,
-    ai::{self, RunAuthor, StepIcon, StepState, ThreadItem},
+    ActivityState, Event, MessageAuthor, Node, Value, View,
+    ai::{self, RunAuthor, StepState, ThreadItem},
     navigation::{self, Placement},
 };
 
-use crate::{State, look, page, reason};
+use crate::{State, page, reason};
 
 const THREAD: &str = "run-thread";
 const COMPOSER: &str = "run-composer";
@@ -22,9 +20,8 @@ const FILES_LIST: &str = "run-files-list";
 const SOURCES_LIST: &str = "run-sources-list";
 const PANEL: &str = "run-panel";
 
-/// The run the state shows.
 pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
-    let mut view = View::panel("ai", Some("Orbs"));
+    let mut view = View::panel("chat", Some("Chat"));
     let shown = match ai::read_run_view(run) {
         Ok(shown) => shown,
         Err(error) => {
@@ -32,28 +29,9 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
             return view.into_nodes();
         }
     };
-    let orbs = ai::orbs().unwrap_or_else(|_| vec![look::default_orb()]);
-    let orb = orbs
-        .iter()
-        .find(|orb| orb.id == shown.row.orb)
-        .cloned()
-        .unwrap_or_else(look::default_orb);
-    // Keep the Orb and thread handy for the pill, reply and Continue.
-    if orb.id == look::DEFAULT_ORB {
-        state.orb = None;
-        state.chat = Some(shown.row.thread.clone());
-        state.new_chat = false;
-    } else {
-        state.orb = Some(orb.id.clone());
-    }
-    // The pill opens the Orb's own panel when pressed here.
-    view.pill(
-        View::ROOT,
-        crate::page::PILL,
-        &orb.title,
-        Some(look::avatar(&orb)),
-        true,
-    );
+    state.chat = Some(shown.row.thread.clone());
+    state.new_chat = false;
+    view.pill(View::ROOT, page::PILL, "Chat", None, true);
     view.text(View::ROOT, "run-title", &shown.row.title);
     view.text(View::ROOT, "run-status", &shown.row.status_label);
     view.run_location(View::ROOT, "run-location", run);
@@ -66,7 +44,7 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
     if let Some(notice) = &state.notice {
         view.text(View::ROOT, "run-notice", notice);
     }
-    let talk = view.conversation(View::ROOT, THREAD, &orb.title);
+    let talk = view.conversation(View::ROOT, THREAD, "Chat");
     for (index, item) in shown.thread.iter().enumerate() {
         match item {
             ThreadItem::Message(message) => {
@@ -77,7 +55,7 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
                 let label = if matches!(message.author, RunAuthor::You) {
                     "You"
                 } else {
-                    orb.title.as_str()
+                    "Noura"
                 };
                 let node = view.message(talk, &message.id, author, label, &message.text);
                 if let Some(detail) = &message.detail {
@@ -113,23 +91,12 @@ pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
             ThreadItem::RunCard(_) => {}
         }
     }
-    let composer = view.composer(
-        talk,
-        COMPOSER,
-        &format!("Message {}", orb.title),
-        &state.draft,
-        "Send",
-    );
-    let _ = composer;
-    run_panel(&mut view, state, run, &shown);
-    // Icons keep the step icons' names referenced so the view uses them.
-    let _ = icon_for(StepIcon::Plugin);
+    view.composer(talk, COMPOSER, "Ask anything", &state.draft, "Send");
+    run_panel(&mut view, run, &shown);
     view.into_nodes()
 }
 
-/// The run panel: Browser, Plan, Files with Undo run, and Sources. Each
-/// part hides when it holds nothing.
-fn run_panel(view: &mut View, state: &State, run: &str, shown: &ai::RunView) {
+fn run_panel(view: &mut View, run: &str, shown: &ai::RunView) {
     let panel = view.side_panel(PANEL, "Run", 400);
     if shown.has_browser {
         view.browser_pane(panel, "run-browser", run);
@@ -196,21 +163,12 @@ fn run_panel(view: &mut View, state: &State, run: &str, shown: &ai::RunView) {
             );
         }
     }
-    let _ = state;
 }
 
 fn code(text: &str) -> String {
     format!("```json\n{text}\n```")
 }
 
-fn icon_for(icon: StepIcon) -> Icon {
-    match icon {
-        StepIcon::Web | StepIcon::Browser => Icon::Folder,
-        _ => Icon::Note,
-    }
-}
-
-/// Something you did in the run view.
 pub(crate) fn handle(state: &mut State, event: Event) {
     match event {
         Event::Pressed(node) if node == page::PILL => {
@@ -282,13 +240,8 @@ pub(crate) fn handle(state: &mut State, event: Event) {
                 .unwrap_or_default();
             if !message.trim().is_empty() {
                 page::send(state, message);
-                let key = if let Some(orb) = &state.orb {
-                    Some(orb.clone())
-                } else {
-                    state.chat.clone()
-                };
-                if let Some(key) = key
-                    && let Some(run) = state.runs.get(&key).cloned()
+                if let Some(chat) = &state.chat
+                    && let Some(run) = state.runs.get(chat).cloned()
                 {
                     state.run = Some(run);
                 }

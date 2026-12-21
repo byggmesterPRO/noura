@@ -210,14 +210,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ai-plugin"
-version = "0.6.1"
-dependencies = [
- "plugin-sdk",
- "serde_json",
-]
-
-[[package]]
 name = "alloc-no-stdlib"
 version = "2.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2039,6 +2031,14 @@ dependencies = [
  "cipher 0.5.2",
  "poly1305",
  "zeroize",
+]
+
+[[package]]
+name = "chat-plugin"
+version = "0.6.1"
+dependencies = [
+ "plugin-sdk",
+ "serde_json",
 ]
 
 [[package]]
@@ -8173,6 +8173,14 @@ checksum = "5df339f526ea9a60e371768d50efc2f2508c7203290731565d1f7a6f71d21747"
 dependencies = [
  "libc",
  "libredox",
+]
+
+[[package]]
+name = "orbs-plugin"
+version = "0.6.1"
+dependencies = [
+ "plugin-sdk",
+ "serde_json",
 ]
 
 [[package]]

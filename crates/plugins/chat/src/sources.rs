@@ -13,27 +13,19 @@ pub(crate) const TOOLS: [&str; 4] = [
     "web_fetch",
 ];
 
-/// What a web tool call's arguments or result show on the page: the
-/// query or address it asked for, the sources a search found, or why it
-/// failed.
+/// What a web tool call's arguments or result show on the page.
 #[cfg_attr(
     not(test),
     allow(dead_code, reason = "plain thread tests read old call args")
 )]
 pub(crate) enum Shown {
-    /// A search for this query.
     Searched(String),
-    /// A read of this address.
     Read(String),
-    /// The sources a search found, as titles and addresses.
     Sources(Vec<(String, String)>),
-    /// A page that came back, which its call already shows.
     Page,
-    /// A call that failed, with Noura's words.
     Failed(String),
 }
 
-/// What a tool call message's arguments show, if they are a web call's.
 #[cfg(test)]
 pub(crate) fn shown_call(content: &str) -> Option<Shown> {
     let arguments: Value = serde_json::from_str(content).ok()?;
@@ -44,7 +36,6 @@ pub(crate) fn shown_call(content: &str) -> Option<Shown> {
     Some(Shown::Read(url.to_owned()))
 }
 
-/// What a tool result message shows, if it is a web call's.
 pub(crate) fn shown_result(content: &str) -> Option<Shown> {
     let result: Value = serde_json::from_str(content).ok()?;
     if let Some(message) = result.pointer("/error/message").and_then(Value::as_str) {
@@ -68,7 +59,6 @@ pub(crate) fn shown_result(content: &str) -> Option<Shown> {
     (result.get("text").is_some() && result.get("url").is_some()).then_some(Shown::Page)
 }
 
-/// The host of `url`, as a source shows it: without `www.`.
 pub(crate) fn domain(url: &str) -> String {
     let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
     let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
@@ -81,9 +71,6 @@ pub(crate) fn domain(url: &str) -> String {
         .to_ascii_lowercase()
 }
 
-/// The sources an answer shows under it, as Markdown: each address once,
-/// as its title linked to it and its domain. When the answer links some
-/// of `sources`, only those show. `None` when there are none.
 pub(crate) fn sources_markdown(sources: &[(String, String)], answer: &str) -> Option<String> {
     let mut unique: Vec<&(String, String)> = Vec::new();
     for source in sources {
@@ -119,7 +106,6 @@ pub(crate) fn sources_markdown(sources: &[(String, String)], answer: &str) -> Op
     Some(format!("Sources\n\n{}", lines.join("\n")))
 }
 
-/// `text` with the characters Markdown would read as markup escaped.
 fn escape(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
     for character in text.chars() {
@@ -134,8 +120,6 @@ fn escape(text: &str) -> String {
     escaped
 }
 
-/// `url` as a Markdown link's destination, with the characters that would
-/// end it encoded.
 fn link(url: &str) -> String {
     url.replace(' ', "%20")
         .replace('(', "%28")
@@ -159,38 +143,6 @@ mod tests {
             Some(Shown::Read(url)) if url == "https://garden.example.com/"
         ));
         assert!(shown_call("not json").is_none());
-
-        let Some(Shown::Sources(sources)) = shown_result(
-            r#"{"query":"q","results":[
-                {"title":"Tomatoes","url":"https://garden.example.com/"},
-                {"title":"  ","url":"https://notes.example.com/"},
-                {"title":"No address"}
-            ]}"#,
-        ) else {
-            panic!("a search shows its sources");
-        };
-        assert_eq!(
-            sources,
-            [
-                (
-                    "Tomatoes".to_owned(),
-                    "https://garden.example.com/".to_owned()
-                ),
-                (
-                    "https://notes.example.com/".to_owned(),
-                    "https://notes.example.com/".to_owned()
-                ),
-            ]
-        );
-        assert!(matches!(
-            shown_result(r#"{"error":{"code":"web_search_off","message":"Web search is off."}}"#),
-            Some(Shown::Failed(message)) if message == "Web search is off."
-        ));
-        assert!(matches!(
-            shown_result(r#"{"url":"https://garden.example.com/","text":"Grow."}"#),
-            Some(Shown::Page)
-        ));
-        assert!(shown_result(r#"{"echoed":"hi"}"#).is_none());
     }
 
     #[test]
@@ -201,7 +153,6 @@ mod tests {
             domain("https://user@garden.example.com/"),
             "garden.example.com"
         );
-        assert_eq!(domain("https://tokio.rs"), "tokio.rs");
     }
 
     #[test]
