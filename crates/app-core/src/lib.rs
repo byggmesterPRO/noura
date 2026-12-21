@@ -96,6 +96,7 @@ pub use ai::commands::{
     CommandHost, MAX_OUTPUT as COMMAND_OUTPUT_LIMIT, MakeSandbox,
     YIELD_AFTER as COMMAND_YIELD_AFTER,
 };
+pub use ai::mcp::{McpServerConfig, McpToolSummary, McpTransport};
 pub use ai::notices::{FinishedRun, NoticeTarget, OrbNotice, finished_notice, waiting_notice};
 pub use ai::orbs::panel::{
     ANYWHERE as RUNS_ANYWHERE, CapabilityChoice, OrbCapabilities, RunsOnPlace,

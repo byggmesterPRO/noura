@@ -972,7 +972,8 @@ impl Ai {
                         .toolbox()
                         .map(|toolbox| toolbox.tools())
                         .unwrap_or_default();
-                    let tools = super::allowed_tools(&orb, &offered, self.web_ready());
+                    let has_mcp = !self.mcp.allowed_ids(Some(&orb)).is_empty();
+                    let tools = super::allowed_tools(&orb, &offered, self.web_ready(), has_mcp);
                     let job = OrbJob {
                         orb_id: orb.id.clone(),
                         title: orb.title.clone(),

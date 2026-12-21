@@ -60,6 +60,7 @@ mod files;
 mod history;
 pub(crate) mod home;
 pub(crate) mod location;
+pub(crate) mod mcp;
 pub(crate) mod models;
 mod notes;
 pub(crate) mod notices;
@@ -582,6 +583,10 @@ pub(crate) struct Ai {
     default_orb: Mutex<orbs::settings::Settings>,
     /// OS keychain credential store used for approved Orb `env` bindings.
     credentials: Arc<dyn local_core::CredentialStore>,
+    /// Device-local Code Mode MCP client manager.
+    mcp: Arc<mcp::McpManager>,
+    /// Weak self-handle so per-command loopback bridges can call approval/taint hooks.
+    weak: std::sync::OnceLock<std::sync::Weak<Self>>,
     /// Materialized read-only bundled docs folder (`$NOURA_DOCS`).
     docs_dir: Option<PathBuf>,
     /// Who widened each Orb from this device without signing for it.
@@ -699,6 +704,7 @@ impl Drop for Ai {
                 let _ = thread.join();
             }
         }
+        self.mcp.shutdown();
     }
 }
 
@@ -756,7 +762,12 @@ impl Ai {
             .enable_all()
             .build()
             .expect("the AI service's runtime starts");
-        Arc::new(Self {
+        let mcp = Arc::new(mcp::McpManager::open(
+            app_data,
+            credentials.clone(),
+            runtime.handle().clone(),
+        ));
+        let ai = Arc::new(Self {
             store,
             system,
             runtime,
@@ -778,6 +789,8 @@ impl Ai {
             orb_checking: Mutex::new(()),
             default_orb: Mutex::new(orbs::settings::Settings::load(app_data)),
             credentials,
+            mcp,
+            weak: std::sync::OnceLock::new(),
             docs_dir,
             orb_edits: orbs::edits::Edits::load(app_data),
             grants: crate::grants::Grants::new(app_data, device_secrets),
@@ -823,7 +836,9 @@ impl Ai {
             suggestions_last: Mutex::new(HashMap::new()),
             executor_role: Mutex::new(ExecutorRole::platform_default()),
             runners: Mutex::new(Vec::new()),
-        })
+        });
+        let _ = ai.weak.set(Arc::downgrade(&ai));
+        ai
     }
 
     /// Whether this device executes Orbs locally or acts only as a client.
@@ -1008,6 +1023,7 @@ impl Ai {
             state.workspace = workspace;
             return;
         }
+        self.mcp.shutdown();
         let operations: Vec<String> = state
             .runs
             .values()
@@ -1315,6 +1331,206 @@ impl Ai {
         drop(settings);
         self.changed();
         Ok(())
+    }
+
+    fn weak_self(&self) -> std::sync::Weak<Self> {
+        self.weak.get().cloned().unwrap_or_default()
+    }
+
+    /// Enabled MCP server IDs permitted for `orb_id` (all enabled servers for plain Chat).
+    pub(super) fn allowed_mcp_ids(
+        &self,
+        engine: &local_core::WorkspaceEngine,
+        orb_id: Option<&str>,
+    ) -> Vec<String> {
+        let Some(orb_id) = orb_id else {
+            return self.mcp.allowed_ids(None);
+        };
+        match orbs::read(engine, orb_id) {
+            Ok(orb) => self.mcp.allowed_ids(Some(&orb)),
+            Err(_) => Vec::new(),
+        }
+    }
+
+    pub(crate) fn mcp_servers(&self) -> Vec<mcp::McpServerConfig> {
+        self.mcp.configs()
+    }
+
+    pub(crate) fn save_mcp_server(&self, config: mcp::McpServerConfig) -> Result<(), AppError> {
+        self.mcp
+            .save_config(config)
+            .map_err(|msg| AppError::new("mcp_config_invalid", msg))?;
+        self.changed();
+        Ok(())
+    }
+
+    pub(crate) fn remove_mcp_server(&self, id: &str) -> Result<(), AppError> {
+        self.mcp
+            .remove_config(id)
+            .map_err(|msg| AppError::new("mcp_config_invalid", msg))?;
+        self.changed();
+        Ok(())
+    }
+
+    pub(crate) fn set_mcp_secret(
+        &self,
+        server_id: &str,
+        key: &str,
+        value: &str,
+    ) -> Result<(), AppError> {
+        self.mcp
+            .set_secret(server_id, key, value)
+            .map_err(|msg| AppError::new("mcp_secret_failed", msg))
+    }
+
+    pub(crate) fn delete_mcp_secret(&self, server_id: &str, key: &str) -> Result<(), AppError> {
+        self.mcp
+            .delete_secret(server_id, key)
+            .map_err(|msg| AppError::new("mcp_secret_failed", msg))
+    }
+
+    pub(crate) fn mcp_secrets_configured(
+        &self,
+        server_id: &str,
+    ) -> Result<Vec<(String, bool)>, AppError> {
+        self.mcp
+            .secrets_configured(server_id)
+            .map_err(|msg| AppError::new("mcp_secret_failed", msg))
+    }
+
+    pub(super) fn should_ask_mcp(
+        &self,
+        engine: &local_core::WorkspaceEngine,
+        run: &str,
+        orb: Option<&workspace_format::orb::Orb>,
+    ) -> bool {
+        let policy = self.policy(run, engine);
+        if let Some(orb) = orb {
+            if orb.full_access {
+                return false;
+            }
+            orb.approval == workspace_format::orb::ApprovalMode::Ask || policy.context.tainted
+        } else {
+            if self.default_orb_full_access() {
+                return false;
+            }
+            self.asks_before_changes() || policy.context.tainted
+        }
+    }
+
+    /// Execute the non-bash Code Mode tools (`mcp_search`, `mcp_call`).
+    fn mcp_tool_call(
+        &self,
+        run: &str,
+        engine: &local_core::WorkspaceEngine,
+        orb_id: Option<&str>,
+        call: &AiToolCall,
+        arguments: &serde_json::Value,
+    ) -> tools::Settled {
+        let orb = orb_id.and_then(|id| orbs::read(engine, id).ok());
+        if orb_id.is_some() && orb.is_none() {
+            return tools::Settled::Failed {
+                code: tools::TOOL_FAILED,
+                message: "The Orb's file can't be read.".to_owned(),
+            };
+        }
+        let allowed = self.mcp.allowed_ids(orb.as_ref());
+        if allowed.is_empty() {
+            return tools::Settled::Refused {
+                code: "server_not_allowed".to_owned(),
+                message: "No MCP servers are allowed for this run.".to_owned(),
+                details: serde_json::json!({}),
+            };
+        }
+        match call.name.as_str() {
+            mcp::SEARCH_TOOL => {
+                let server = arguments.get("server").and_then(serde_json::Value::as_str);
+                let describe = arguments
+                    .get("describe")
+                    .and_then(serde_json::Value::as_str);
+                let outcome = if let (Some(server), Some(tool)) = (server, describe) {
+                    self.runtime
+                        .block_on(self.mcp.describe(&allowed, server, tool))
+                } else {
+                    let query = arguments
+                        .get("query")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or_default();
+                    self.runtime
+                        .block_on(self.mcp.search(&allowed, query, server))
+                        .map(|list| serde_json::json!({ "tools": list }))
+                };
+                match outcome {
+                    Ok(value) => tools::Settled::Answered(value.to_string()),
+                    Err((403, msg)) => tools::Settled::Refused {
+                        code: "server_not_allowed".to_owned(),
+                        message: msg,
+                        details: serde_json::json!({}),
+                    },
+                    Err((_, msg)) => tools::Settled::Failed {
+                        code: tools::TOOL_FAILED,
+                        message: msg,
+                    },
+                }
+            }
+            mcp::CALL_TOOL => {
+                let server = arguments
+                    .get("server")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default();
+                let tool = arguments
+                    .get("tool")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default();
+                let args = arguments
+                    .get("arguments")
+                    .cloned()
+                    .unwrap_or_else(|| serde_json::json!({}));
+                if let Err((code, msg)) = self.mcp.check_allowed(&allowed, server, tool) {
+                    return tools::Settled::Refused {
+                        code: if code == 403 {
+                            "tool_not_allowed"
+                        } else {
+                            "server_not_found"
+                        }
+                        .to_owned(),
+                        message: msg,
+                        details: serde_json::json!({}),
+                    };
+                }
+                match self
+                    .runtime
+                    .block_on(self.mcp.call(&allowed, server, tool, args))
+                {
+                    Ok(value) => {
+                        let step = engine
+                            .read_object(run)
+                            .ok()
+                            .and_then(|obj| workspace_format::orb::read_orb_run(&obj).ok())
+                            .map(|rec| rec.step)
+                            .unwrap_or(0);
+                        let _ = self.note_untrusted(
+                            run,
+                            engine,
+                            workspace_format::orb::UntrustedEntry {
+                                step,
+                                label: "mcp".to_owned(),
+                                source: format!("{server}/{tool}"),
+                            },
+                        );
+                        tools::Settled::Answered(value.to_string())
+                    }
+                    Err((_, msg)) => tools::Settled::Failed {
+                        code: tools::TOOL_FAILED,
+                        message: msg,
+                    },
+                }
+            }
+            _ => tools::Settled::Failed {
+                code: tools::TOOL_NOT_FOUND,
+                message: "Unknown MCP tool.".to_owned(),
+            },
+        }
     }
 
     /// Whether the default Orb, which runs plain chats, asks before each

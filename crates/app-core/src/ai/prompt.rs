@@ -98,6 +98,7 @@ Noura reference docs (read on demand with `read` using `noura-docs://...` or `$N
 - `workspace-format.md` — frontmatter schemas for notes, tasks, projects, calendars, events
 - `skills.md` — `.agents/skills` format, `AGENTS.md`, CLI and browser CLI skill patterns
 - `orbs.md` — Orb files, memory, heartbeats, schedules, active hours, and watch triggers
+- `mcp.md` — MCP server config, `noura-mcp` CLI, and `mcp_search`/`mcp_call`
 - `plugins/README.md` — Wasm plugin authoring guide (TypeScript and Rust SDKs)
 - `examples/` — starter `skill-example.md`, `orb-example.md`, `plugin-example.ts`";
 
@@ -153,6 +154,8 @@ pub(crate) struct Environment {
     pub(crate) folder: Option<String>,
     /// Where bundled docs live (`$NOURA_DOCS` path on desktop, URI on mobile).
     pub(crate) docs: Option<String>,
+    /// Allowed MCP server line, present only when >=1 MCP server is configured.
+    pub(crate) mcp: Option<String>,
     /// Lines added by the runtime after the cache mark.
     pub(crate) extra: Vec<String>,
 }
@@ -211,6 +214,9 @@ impl Environment {
         }
         if let Some(docs) = &self.docs {
             lines.push(format!("Docs: {docs}"));
+        }
+        if let Some(mcp) = &self.mcp {
+            lines.push(format!("MCP: {mcp}"));
         }
         lines.extend(self.extra.iter().cloned());
         lines.join("\n")
@@ -459,6 +465,15 @@ impl super::Ai {
             .as_ref()
             .map(|dir| dir.to_string_lossy().into_owned())
             .or_else(|| Some(super::docs::URI_PREFIX.to_owned()));
+        let allowed_mcp = self.allowed_mcp_ids(engine, job.as_ref().map(|job| job.orb_id.as_str()));
+        let mcp = (!allowed_mcp.is_empty()).then(|| {
+            let ids = allowed_mcp.join(", ");
+            if commands {
+                format!("{ids} (use `noura-mcp` in bash)")
+            } else {
+                format!("{ids} (use `mcp_search` and `mcp_call`)")
+            }
+        });
         let prompt = std::sync::Arc::new(Prompt {
             orb: job.as_ref().map(|job| job.title.clone()),
             project: super::agents_md::load(engine, Some(&self.app_data), &folder),
@@ -475,6 +490,7 @@ impl super::Ai {
                 plugins,
                 folder: Some(folder).filter(|folder| !folder.is_empty()),
                 docs,
+                mcp,
                 extra,
             },
         });
@@ -586,6 +602,7 @@ mod tests {
                 os: "macos".to_owned(),
                 plugins: vec!["calendar".to_owned(), "tasks".to_owned()],
                 folder: None,
+                mcp: None,
                 docs: Some("/app/docs/abcd".to_owned()),
                 extra: Vec::new(),
             },

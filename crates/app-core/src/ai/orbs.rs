@@ -374,12 +374,15 @@ pub(crate) fn is_web_tool(tool: &str) -> bool {
 }
 
 /// The tools `orb` may run: Noura's core tools matching `orb.tools` (plus
-/// `bash` and `bash_poll` when `orb.code` is on). Plugin tools and
-/// `browser_*` tools are not injected into AI prompts.
+/// `bash` and `bash_poll` when `orb.code` is on). When `bash` isn't offered
+/// and `has_mcp` is true, exposes only the two compact Code Mode tools
+/// (`mcp_search` and `mcp_call`). Plugin tools and `browser_*` tools are not
+/// injected into AI prompts.
 pub(super) fn allowed_tools(
     orb: &Orb,
     _offered: &[PluginTool],
     web: bool,
+    has_mcp: bool,
 ) -> Vec<AiToolDefinition> {
     let patterns: &[ToolPattern] = &orb.tools;
     let mut allowed: Vec<AiToolDefinition> = kernel_tools(web)
@@ -393,6 +396,10 @@ pub(super) fn allowed_tools(
                 .into_iter()
                 .filter(|tool| patterns.iter().any(|pattern| pattern.matches(&tool.name))),
         );
+    }
+    let has_bash = allowed.iter().any(|tool| tool.name == "bash");
+    if has_mcp && !has_bash {
+        allowed.extend(super::mcp::definitions());
     }
     allowed
 }
@@ -1379,7 +1386,8 @@ impl Ai {
             .toolbox()
             .map(|toolbox| toolbox.tools())
             .unwrap_or_default();
-        let tools = allowed_tools(&start.orb, &offered, self.web_ready());
+        let has_mcp = !self.mcp.allowed_ids(Some(&start.orb)).is_empty();
+        let tools = allowed_tools(&start.orb, &offered, self.web_ready(), has_mcp);
         // A trigger's firing names its run, so two devices that fire it
         // write one record.
         let id = start.key.as_deref().map_or_else(
@@ -1525,7 +1533,8 @@ impl Ai {
             .toolbox()
             .map(|toolbox| toolbox.tools())
             .unwrap_or_default();
-        let tools = allowed_tools(&orb, &offered, self.web_ready());
+        let has_mcp = !self.mcp.allowed_ids(Some(&orb)).is_empty();
+        let tools = allowed_tools(&orb, &offered, self.web_ready(), has_mcp);
         let job = OrbJob {
             orb_id: orb.id.clone(),
             title: orb.title.clone(),
@@ -1664,6 +1673,9 @@ impl Ai {
         );
         if super::proposals::is_proposal_tool(tool) {
             return self.propose_call(run, &engine, orb_id.as_deref(), &arguments);
+        }
+        if super::mcp::is_mcp_tool(tool) {
+            return self.mcp_tool_call(run, &engine, orb_id.as_deref(), call, &arguments);
         }
         if super::files::is_own(tool) {
             return self.files_call(run, &engine, orb_id.as_deref(), tool, &arguments);

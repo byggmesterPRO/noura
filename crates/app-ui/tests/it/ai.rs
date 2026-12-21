@@ -1588,14 +1588,13 @@ fn a_chat_answers_from_a_note_it_searched_for_and_read_without_a_prompt() {
     assert_eq!(provider.requests.load(Ordering::SeqCst), 2);
     assert!(provider.offered.load(Ordering::SeqCst));
     // Each call shows as a quiet row that says it ran.
-    for title in ["Read Meetings/Thursday review.md"] {
-        let row = harness.get_by_role_and_label(Role::Button, title);
-        assert_eq!(
-            row.accesskit_node().description().as_deref(),
-            Some("Done"),
-            "{title}"
-        );
-    }
+    let title = "Read Meetings/Thursday review.md";
+    let row = harness.get_by_role_and_label(Role::Button, title);
+    assert_eq!(
+        row.accesskit_node().description().as_deref(),
+        Some("Done"),
+        "{title}"
+    );
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
     assert_eq!(
         std::fs::read_to_string(workspace.join("Meetings/Thursday review.md")).unwrap(),

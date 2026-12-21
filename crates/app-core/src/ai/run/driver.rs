@@ -136,6 +136,10 @@ impl Ai {
         // The default Orb runs commands (ADR 0011).
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         tools.extend(super::super::commands::definitions());
+        let has_bash = tools.iter().any(|tool| tool.name == "bash");
+        if !has_bash && !self.mcp.allowed_ids(None).is_empty() {
+            tools.extend(super::super::mcp::definitions());
+        }
         Ok(tools)
     }
 

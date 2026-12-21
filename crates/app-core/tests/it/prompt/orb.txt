@@ -21,6 +21,7 @@ Noura reference docs (read on demand with `read` using `noura-docs://...` or `$N
 - `workspace-format.md` — frontmatter schemas for notes, tasks, projects, calendars, events
 - `skills.md` — `.agents/skills` format, `AGENTS.md`, CLI and browser CLI skill patterns
 - `orbs.md` — Orb files, memory, heartbeats, schedules, active hours, and watch triggers
+- `mcp.md` — MCP server config, `noura-mcp` CLI, and `mcp_search`/`mcp_call`
 - `plugins/README.md` — Wasm plugin authoring guide (TypeScript and Rust SDKs)
 - `examples/` — starter `skill-example.md`, `orb-example.md`, `plugin-example.ts`
 </docs>

@@ -210,6 +210,9 @@ pub const KERNEL_TOOLS: &[(&str, Effect)] = &[
     // the run's undo takes back; following one only reads.
     ("bash", Effect::Change),
     ("bash_poll", Effect::Read),
+    // Code Mode MCP tools (offered only when a run has no `bash` and >=1 MCP server).
+    ("mcp_search", Effect::Read),
+    ("mcp_call", Effect::External),
 ];
 
 /// What Noura's own tool `tool` declares.

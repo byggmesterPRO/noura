@@ -15,6 +15,7 @@ pub(crate) const FILES: &[(&str, &str)] = &[
     ),
     ("skills.md", include_str!("../../docs/skills.md")),
     ("orbs.md", include_str!("../../docs/orbs.md")),
+    ("mcp.md", include_str!("../../docs/mcp.md")),
     (
         "plugins/README.md",
         include_str!("../../docs/plugins/README.md"),

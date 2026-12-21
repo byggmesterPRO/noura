@@ -412,6 +412,7 @@ impl Commands {
         for session in sessions {
             let _ = session.sandbox.forget(session.process);
             lock(&session.pass).take();
+            lock(&session.mcp_bridge).take();
         }
         if !keep
             && let Some(stage) = lock(&closed.stage).take()
@@ -454,6 +455,8 @@ struct Session {
     mode: Mode,
     /// The command's proxy pass, dropped once it ends.
     pass: Mutex<Option<ProxyPass>>,
+    /// Per-command ephemeral loopback MCP bridge, dropped once the command ends.
+    mcp_bridge: Mutex<Option<super::mcp::McpBridge>>,
     /// The sequence number of the last output read.
     seq: Mutex<u64>,
     /// Where its whole output goes.
@@ -1127,6 +1130,86 @@ impl Ai {
                     .is_empty()
             }));
         }
+        let allowed_mcp = self.mcp.allowed_ids(orb.as_ref());
+        let mut mcp_bridge = None;
+        if !allowed_mcp.is_empty() {
+            match super::mcp::stage_mcp_cli(commands.folders.scratch()) {
+                Ok(bin_dir) => {
+                    policy = policy.with_path_entry(bin_dir);
+                    let run_id = run.to_owned();
+                    let orb_approve = orb.clone();
+                    let run_taint = run.to_owned();
+                    let ai_approve = self.weak_self();
+                    let ai_taint = self.weak_self();
+                    let approve = Arc::new(move |server: &str, tool: &str, args: &Value| -> bool {
+                        let Some(ai) = ai_approve.upgrade() else {
+                            return false;
+                        };
+                        let Ok(engine) = ai.engine() else {
+                            return false;
+                        };
+                        if !ai.should_ask_mcp(&engine, &run_id, orb_approve.as_ref()) {
+                            return true;
+                        }
+                        let fake_call = AiToolCall {
+                            id: format!("mcp-{server}-{tool}"),
+                            name: format!("mcp:{server}/{tool}"),
+                            arguments: args.to_string(),
+                        };
+                        ai.ask_inside(
+                            &engine,
+                            &run_id,
+                            &fake_call,
+                            crate::approvals::Reason::External,
+                        )
+                    });
+                    let on_taint = Arc::new(move |server: &str, tool: &str| {
+                        let Some(ai) = ai_taint.upgrade() else {
+                            return;
+                        };
+                        let Ok(engine) = ai.engine() else {
+                            return;
+                        };
+                        let step = engine
+                            .read_object(&run_taint)
+                            .ok()
+                            .and_then(|obj| workspace_format::orb::read_orb_run(&obj).ok())
+                            .map(|rec| rec.step)
+                            .unwrap_or(0);
+                        let _ = ai.note_untrusted(
+                            &run_taint,
+                            &engine,
+                            workspace_format::orb::UntrustedEntry {
+                                step,
+                                label: "mcp".to_owned(),
+                                source: format!("{server}/{tool}"),
+                            },
+                        );
+                    });
+                    match super::mcp::McpBridge::start(
+                        self.commands.runtime().handle(),
+                        self.mcp.clone(),
+                        allowed_mcp,
+                        approve,
+                        on_taint,
+                    ) {
+                        Ok(bridge) => {
+                            let via_proxy = pass.as_ref().is_some_and(|p| {
+                                p.set_local_route(super::mcp::BRIDGE_HOST, bridge.address())
+                            });
+                            env.push(("NOURA_MCP_URL".into(), bridge.url(via_proxy)));
+                            mcp_bridge = Some(bridge);
+                        }
+                        Err(error) => {
+                            tracing::warn!(%error, "the MCP loopback bridge didn't start");
+                        }
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "the noura-mcp helper script didn't stage");
+                }
+            }
+        }
         let log_file = format!("{}.log", file_name(&call.id));
         let log = commands.folders.scratch().join(".output").join(&log_file);
         let log_name = format!("$NOURA_SCRATCH/.output/{log_file}");
@@ -1160,6 +1243,7 @@ impl Ai {
             process,
             mode,
             pass: Mutex::new(pass),
+            mcp_bridge: Mutex::new(mcp_bridge),
             seq: Mutex::new(0),
             log,
             log_name,
@@ -1374,6 +1458,7 @@ impl Ai {
         lock(&commands.sessions).remove(&session.id);
         let _ = session.sandbox.forget(session.process);
         lock(&session.pass).take();
+        lock(&session.mcp_bridge).take();
         if session.service.is_some() {
             self.note_services(run, engine, commands);
         }

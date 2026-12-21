@@ -219,14 +219,8 @@ fn the_run_bar_follows_the_status() {
     app(harness).set_ai_client(scripted(|request| {
         let asked = last_user(request);
         match asked.as_str() {
-            "Hold the run" => call(
-                "read",
-                serde_json::json!({ "path": "Notes/Launch.md" }),
-            ),
-            "Ask me first" => call(
-                "ask",
-                serde_json::json!({ "question": "Which bed?" }),
-            ),
+            "Hold the run" => call("read", serde_json::json!({ "path": "Notes/Launch.md" })),
+            "Ask me first" => call("ask", serde_json::json!({ "question": "Which bed?" })),
             _ => say("All done."),
         }
     }));
@@ -362,10 +356,7 @@ fn finished_runs_become_cards() {
                 "content": "# Follow-up\n\nSend the deck.\n"
             }),
         ),
-        1 => call(
-            "web_search",
-            serde_json::json!({ "query": "tomato care" }),
-        ),
+        1 => call("web_search", serde_json::json!({ "query": "tomato care" })),
         _ => say("Sent the follow-up."),
     }));
     settle(harness);
