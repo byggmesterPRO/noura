@@ -373,7 +373,8 @@ impl App {
     /// The plugin that owns the run `run`: Chat for plain chats, Orbs for
     /// custom Orbs.
     fn run_plugin(&self, run: &str) -> &'static str {
-        self.workspace_engine()
+        self.workspace()
+            .map(crate::Workspace::shared_engine)
             .and_then(|engine| engine.read_object(run).ok())
             .and_then(|object| workspace_format::orb::read_orb_run(&object).ok())
             .map_or(crate::ai::orbs::ORBS_PLUGIN, |record| {
