@@ -114,6 +114,7 @@ mod plugin_releases;
 mod plugins;
 mod plugins_off;
 mod preferences;
+mod proactive_orbs;
 mod project_board;
 mod projects;
 mod prompt;

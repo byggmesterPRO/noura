@@ -427,6 +427,7 @@ fn draw_messages(
         {
             if let Some(run) = orb_runs.iter().find(|run| run.id == changed.id)
                 && run.status != OrbRunStatus::Running
+                && !run.quiet
             {
                 draw_run_card(view, talk, run);
             }

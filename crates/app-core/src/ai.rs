@@ -86,6 +86,7 @@ pub use location::{
     ExecutorKind, ExecutorPresence, Location as RunLocation, MoveFacts, MoveMenu,
     Place as RunPlace, StuckReason, Unavailable as PlaceUnavailable, executor_presence_rid,
 };
+pub use orbs::OrbTemplate;
 pub use plugin_host::{
     AiChangeKind as ChangeKindView, AiFileChange as FileChange, AiPlanItem as PlanItemView,
     AiPlanState as PlanState, AiRunAuthor as RunAuthor, AiRunMessage as RunMessage,
@@ -409,6 +410,10 @@ struct Run {
     /// The sign-in or payment it waits for you to finish in its browser.
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     browser_wait: Option<browser::WaitState>,
+    /// Pre-compaction memory flush already ran for this run.
+    memory_flushed: bool,
+    /// Currently executing the pre-compaction memory flush (prevents recursion).
+    memory_flushing: bool,
     /// The machine state after its latest event, for fencing tests.
     #[cfg(feature = "test-hooks")]
     live_machine: Option<run::machine::RunState>,
@@ -463,6 +468,8 @@ impl Run {
             stopping: false,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             browser_wait: None,
+            memory_flushed: false,
+            memory_flushing: false,
             #[cfg(feature = "test-hooks")]
             live_machine: None,
         }
@@ -573,6 +580,8 @@ pub(crate) struct Ai {
     orb_checking: Mutex<()>,
     /// What the default Orb asks with, as this device keeps it.
     default_orb: Mutex<orbs::settings::Settings>,
+    /// OS keychain credential store used for approved Orb `env` bindings.
+    credentials: Arc<dyn local_core::CredentialStore>,
     /// Materialized read-only bundled docs folder (`$NOURA_DOCS`).
     docs_dir: Option<PathBuf>,
     /// Who widened each Orb from this device without signing for it.
@@ -722,8 +731,8 @@ impl Ai {
     ) -> Arc<Self> {
         let credentials = profile_keys.credentials();
         let web = web::Web::new(app_data, credentials.clone());
-        let store =
-            AiFoundation::open_with(app_data.join(PROVIDERS_FILE), credentials).map_err(|error| {
+        let store = AiFoundation::open_with(app_data.join(PROVIDERS_FILE), credentials.clone())
+            .map_err(|error| {
                 tracing::warn!(code = %error.code, "the AI settings can't be read");
                 AppError::new(
                     "ai_settings_unreadable",
@@ -768,6 +777,7 @@ impl Ai {
             orb_threads: Mutex::new(HashMap::new()),
             orb_checking: Mutex::new(()),
             default_orb: Mutex::new(orbs::settings::Settings::load(app_data)),
+            credentials,
             docs_dir,
             orb_edits: orbs::edits::Edits::load(app_data),
             grants: crate::grants::Grants::new(app_data, device_secrets),

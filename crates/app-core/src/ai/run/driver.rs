@@ -892,6 +892,130 @@ impl Ai {
         let _ = self.write_base_archive(id, now, changed);
     }
 
+    /// Before summarizing a long Orb thread, run one silent flush turn so
+    /// the Orb can persist unwritten durable facts into its own `Memory.md`.
+    /// Guarded by `memory_flushed` and `memory_flushing` so a flush never loops.
+    fn maybe_flush_memory(
+        &self,
+        id: &str,
+        engine: &WorkspaceEngine,
+        provider: &local_core::AiProviderConfig,
+        prompt: &[local_core::AiTransportMessage],
+        tools: &[AiToolDefinition],
+    ) {
+        let (chat, orb_job, can_write) = {
+            let mut state = lock(&self.state);
+            let Some(run) = state.runs.get_mut(id) else {
+                return;
+            };
+            if run.memory_flushed || run.memory_flushing || run.orb.is_none() {
+                return;
+            }
+            let can_write = tools
+                .iter()
+                .any(|tool| matches!(tool.name.as_str(), "edit" | "write"));
+            if !can_write {
+                return;
+            }
+            run.memory_flushed = true;
+            run.memory_flushing = true;
+            (run.chat.clone(), run.orb.clone(), can_write)
+        };
+        let _ = can_write;
+        let _clear = ClearFlushing { ai: self, id };
+        let Some(orb_job) = orb_job else {
+            return;
+        };
+        let Ok(orb) = orbs::read(engine, &orb_job.orb_id) else {
+            return;
+        };
+        let Some(memory_path) = orbs::memory_path(engine, &orb) else {
+            return;
+        };
+        if orbs::memory_elsewhere(engine, &orb).is_some() {
+            return;
+        }
+        // Only flush when the run has not ingested untrusted content.
+        if self.policy(id, engine).context.tainted {
+            return;
+        }
+        let Ok((_, messages)) = self.run_messages(id, engine) else {
+            return;
+        };
+        let flush_tools: Vec<AiToolDefinition> = tools
+            .iter()
+            .filter(|tool| matches!(tool.name.as_str(), "read" | "edit" | "write"))
+            .cloned()
+            .collect();
+        let mut flush_req = prompt.to_vec();
+        flush_req.extend(super::super::history::conversation(&messages, "", Some(id)));
+        flush_req.push(super::super::history::text(
+            "user",
+            &format!(
+                "Pre-compaction memory flush: save any unwritten durable facts or preferences to `{memory_path}` using `edit` or `write`. If nothing needs saving, answer HEARTBEAT_OK."
+            ),
+        ));
+        let offered = history::tools(&flush_tools);
+        let Ok(Some(frames)) =
+            self.open_stream(id, provider, (flush_req, None, Some(0)), Some(offered))
+        else {
+            return;
+        };
+        let mut calls = Vec::new();
+        let _ = self.take(id, &chat, frames, None, |_| {}, |call| calls.push(call));
+        for call in calls {
+            if !matches!(call.name.as_str(), "edit" | "write") {
+                continue;
+            }
+            let Ok(args) = serde_json::from_str::<Value>(&call.arguments) else {
+                continue;
+            };
+            let target = args
+                .get("path")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .unwrap_or_default();
+            if target != memory_path {
+                continue;
+            }
+            // Read the current revision so edit/write succeeds cleanly on own Memory.md.
+            let mut flush_messages = messages.clone();
+            if let Ok(read) = engine.read_raw_markdown(&memory_path) {
+                flush_messages.push(ChatMessage {
+                    id: "flush-read".to_owned(),
+                    relative_path: String::new(),
+                    revision: String::new(),
+                    chat_id: chat.clone(),
+                    run_id: id.to_owned(),
+                    kind: ChatMessageKind::ToolResult,
+                    status: ChatMessageStatus::Completed,
+                    content_type: "application/json".to_owned(),
+                    provider_id: None,
+                    model_id: None,
+                    tool_call_id: Some("flush-read".to_owned()),
+                    tool_name: Some("read".to_owned()),
+                    error_code: None,
+                    summarizes_through_message_id: None,
+                    epoch: None,
+                    created: String::new(),
+                    updated: String::new(),
+                    properties: std::collections::BTreeMap::new(),
+                    content: serde_json::json!({
+                        "path": memory_path,
+                        "revision": read.revision,
+                    })
+                    .to_string(),
+                });
+            }
+            let allowed = |_: &str| false;
+            let writer = super::super::files::Writer::Orb {
+                orb: &orb,
+                allowed: &allowed,
+            };
+            let _ = super::super::files::call(engine, &writer, &flush_messages, &call.name, &args);
+        }
+    }
+
     /// Ask the provider for the answer the run `id` began, summarizing the
     /// chat first when it no longer fits.
     fn answer_steps(
@@ -915,6 +1039,7 @@ impl Ai {
             if !self.too_long(&answer.chat, &request, &offered, limit) {
                 break;
             }
+            self.maybe_flush_memory(id, engine, provider, &prompt, tools);
             match self.summarize(id, engine, provider, &prompt, limit)? {
                 Ok(true) => request = self.request(id, engine, &prompt, &answer.message)?,
                 Ok(false) => break,
@@ -2502,6 +2627,19 @@ fn shell_words(segment: &str) -> Vec<String> {
         words.push(word);
     }
     words
+}
+
+struct ClearFlushing<'a> {
+    ai: &'a Ai,
+    id: &'a str,
+}
+
+impl Drop for ClearFlushing<'_> {
+    fn drop(&mut self) {
+        if let Some(run) = lock(&self.ai.state).runs.get_mut(self.id) {
+            run.memory_flushing = false;
+        }
+    }
 }
 
 /// The machine's view of the call `info`.

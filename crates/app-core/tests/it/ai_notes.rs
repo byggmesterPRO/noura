@@ -7,7 +7,9 @@
 use crate::support;
 use std::sync::Arc;
 
-use app_core::{ActivityState, App};
+#[cfg(any(target_os = "ios", target_os = "android"))]
+use app_core::ActivityState;
+use app_core::App;
 use local_core::AiToolCall;
 use serde_json::{Value, json};
 use support::{
@@ -100,6 +102,7 @@ impl Chat {
 }
 
 /// The paths a search or a listing found.
+#[cfg(any(target_os = "ios", target_os = "android"))]
 fn paths(answer: &Value, list: &str) -> Vec<String> {
     answer[list]
         .as_array()
@@ -115,6 +118,7 @@ fn error_code(answer: &Value) -> &str {
         .unwrap_or_else(|| panic!("not an error: {answer}"))
 }
 
+#[cfg(any(target_os = "ios", target_os = "android"))]
 #[test]
 fn a_chat_searches_then_reads_a_note_without_asking_and_answers_from_it() {
     let Some(mut chat) = Chat::with(&[
@@ -177,6 +181,7 @@ fn a_chat_searches_then_reads_a_note_without_asking_and_answers_from_it() {
     );
 }
 
+#[cfg(any(target_os = "ios", target_os = "android"))]
 #[test]
 fn search_finds_notes_by_their_text_and_leaves_out_ignored_files_and_chats() {
     let Some(mut chat) = Chat::ignoring(
@@ -214,6 +219,7 @@ fn search_finds_notes_by_their_text_and_leaves_out_ignored_files_and_chats() {
     assert_eq!(error_code(&outside), "tool-failed", "{outside}");
 }
 
+#[cfg(any(target_os = "ios", target_os = "android"))]
 #[test]
 fn search_gives_at_most_twenty_hits_and_says_when_there_are_more() {
     let files: Vec<(String, Vec<u8>)> = (0..25)
@@ -352,6 +358,7 @@ fn a_huge_note_reads_cut_with_a_marker() {
     assert!(shown.starts_with(line));
 }
 
+#[cfg(any(target_os = "ios", target_os = "android"))]
 #[test]
 fn list_shows_a_folder_s_notes_and_folders_without_ignored_files_or_chats() {
     let Some(mut chat) = Chat::ignoring(

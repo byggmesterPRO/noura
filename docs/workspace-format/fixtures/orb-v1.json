@@ -97,6 +97,13 @@
           "default": []
         },
         {
+          "name": "env",
+          "kind": {
+            "list": "string"
+          },
+          "default": []
+        },
+        {
           "name": "code",
           "kind": "boolean",
           "default": false
@@ -439,7 +446,8 @@
         "browser": false,
         "full_access": false,
         "approval": "auto",
-        "paused": false
+        "paused": false,
+        "env": []
       }
     },
     {
@@ -476,7 +484,8 @@
         "browser": true,
         "full_access": true,
         "approval": "ask",
-        "paused": false
+        "paused": false,
+        "env": []
       }
     },
     {
@@ -502,7 +511,8 @@
         "browser": false,
         "full_access": false,
         "approval": "auto",
-        "paused": false
+        "paused": false,
+        "env": []
       }
     },
     {
@@ -528,7 +538,8 @@
         "browser": false,
         "full_access": false,
         "approval": "auto",
-        "paused": true
+        "paused": true,
+        "env": []
       }
     },
     {
@@ -758,7 +769,8 @@
         "browser": true,
         "full_access": false,
         "approval": "auto",
-        "paused": false
+        "paused": false,
+        "env": []
       }
     }
   ],
@@ -1418,10 +1430,14 @@
     },
     {
       "answer": "HEARTBEAT_OK. I made one task.",
-      "quiet": false
+      "quiet": true
     },
     {
       "answer": "Nothing new.",
+      "quiet": false
+    },
+    {
+      "answer": "HEARTBEAT_OK xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
       "quiet": false
     }
   ],
@@ -1481,10 +1497,11 @@
           "writes": [],
           "code": false,
           "browser": false,
-          "full_access": false
+          "full_access": false,
+          "env": []
         }
       },
-      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\ntype: orb\navatar: null\ncolor: null\nprovider: null\nmodel: null\neffort: null\ntools: []\nreads: []\nwrites: []\nmemory: '[[Memory]]'\ntriggers: []\nnetwork: []\nconnectors: []\ncode: false\nbrowser: false\nfull_access: false\napproval: auto\npaused: false\ncreated: 2026-11-21T12:00:00Z\nupdated: 2026-11-21T12:00:00Z\n---\n"
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\ntype: orb\navatar: null\ncolor: null\nprovider: null\nmodel: null\neffort: null\ntools: []\nreads: []\nwrites: []\nmemory: '[[Memory]]'\ntriggers: []\nnetwork: []\nconnectors: []\nenv: []\ncode: false\nbrowser: false\nfull_access: false\napproval: auto\npaused: false\ncreated: 2026-11-21T12:00:00Z\nupdated: 2026-11-21T12:00:00Z\n---\n"
     }
   ],
   "capabilities": [
@@ -1492,57 +1509,57 @@
       "name": "the defaults",
       "path": "Orbs/A/A.md",
       "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8v\ntype: orb\n---\n",
-      "hash": "3d63e591dc9419f21340e99b66ee18679e397d1196166acac60a151bf06dac20",
-      "json": "{\"tools\":[],\"reads\":[],\"writes\":[],\"triggers\":[],\"network\":[],\"connectors\":[],\"code\":false,\"browser\":false,\"full_access\":false,\"approval\":\"auto\",\"provider\":null}"
+      "hash": "3cb5d2c7204617a43c7533fdb5e60a2f9eca9796ba8505da95bccf1f0541a25a",
+      "json": "{\"tools\":[],\"reads\":[],\"writes\":[],\"triggers\":[],\"network\":[],\"connectors\":[],\"env\":[],\"code\":false,\"browser\":false,\"full_access\":false,\"approval\":\"auto\",\"provider\":null}"
     },
     {
       "name": "empty fields written out hash as the defaults",
       "path": "Orbs/A/A.md",
       "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8v\ntype: orb\ntools: []\nwrites: []\nnetwork: []\ncode: false\napproval: auto\nprovider: null\n---\nOther instructions.\n",
-      "hash": "3d63e591dc9419f21340e99b66ee18679e397d1196166acac60a151bf06dac20",
-      "json": "{\"tools\":[],\"reads\":[],\"writes\":[],\"triggers\":[],\"network\":[],\"connectors\":[],\"code\":false,\"browser\":false,\"full_access\":false,\"approval\":\"auto\",\"provider\":null}"
+      "hash": "3cb5d2c7204617a43c7533fdb5e60a2f9eca9796ba8505da95bccf1f0541a25a",
+      "json": "{\"tools\":[],\"reads\":[],\"writes\":[],\"triggers\":[],\"network\":[],\"connectors\":[],\"env\":[],\"code\":false,\"browser\":false,\"full_access\":false,\"approval\":\"auto\",\"provider\":null}"
     },
     {
       "name": "look, model, effort, memory, paused and the body don't count",
       "path": "Orbs/A/A.md",
       "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8v\ntype: orb\navatar: A\ncolor: red\nmodel: m\neffort: low\nmemory: '[[Memory]]'\npaused: true\n---\nBe brief.\n",
-      "hash": "3d63e591dc9419f21340e99b66ee18679e397d1196166acac60a151bf06dac20",
-      "json": "{\"tools\":[],\"reads\":[],\"writes\":[],\"triggers\":[],\"network\":[],\"connectors\":[],\"code\":false,\"browser\":false,\"full_access\":false,\"approval\":\"auto\",\"provider\":null}"
+      "hash": "3cb5d2c7204617a43c7533fdb5e60a2f9eca9796ba8505da95bccf1f0541a25a",
+      "json": "{\"tools\":[],\"reads\":[],\"writes\":[],\"triggers\":[],\"network\":[],\"connectors\":[],\"env\":[],\"code\":false,\"browser\":false,\"full_access\":false,\"approval\":\"auto\",\"provider\":null}"
     },
     {
       "name": "every field",
       "path": "Orbs/Research/Research.md",
       "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb\nprovider: anthropic\ntools:\n- '*'\nreads: []\nwrites:\n- '[[Research]]'\ntriggers:\n- schedule @daily\nnetwork:\n- api.github.com\n- '*.wikipedia.org'\nconnectors:\n- linear\ncode: true\nbrowser: true\nfull_access: true\napproval: ask\n---\nKeep the research notes current.\n",
-      "hash": "a91f9bf7691bca2552480c5c8d0afe40d76d33f62f77be0127fa7a6d1b8fb92e",
-      "json": "{\"tools\":[\"*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}"
+      "hash": "d7fe607aefc6830c72c819a3c6b4f9221f505093536c86ff73997caa2a166e45",
+      "json": "{\"tools\":[\"*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"env\":[],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}"
     },
     {
       "name": "the order of a list doesn't count",
       "path": "Orbs/Research/Research.md",
       "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb\nprovider: anthropic\ntools:\n- '*'\nreads: []\nwrites:\n- '[[Research]]'\ntriggers:\n- schedule @daily\nnetwork:\n- '*.wikipedia.org'\n- api.github.com\nconnectors:\n- linear\ncode: true\nbrowser: true\nfull_access: true\napproval: ask\n---\nKeep the research notes current.\n",
-      "hash": "a91f9bf7691bca2552480c5c8d0afe40d76d33f62f77be0127fa7a6d1b8fb92e",
-      "json": "{\"tools\":[\"*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}"
+      "hash": "d7fe607aefc6830c72c819a3c6b4f9221f505093536c86ff73997caa2a166e45",
+      "json": "{\"tools\":[\"*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"env\":[],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}"
     },
     {
       "name": "one more tool counts",
       "path": "Orbs/Research/Research.md",
       "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb\nprovider: anthropic\ntools:\n- '*'\n- tasks__create\nreads: []\nwrites:\n- '[[Research]]'\ntriggers:\n- schedule @daily\nnetwork:\n- api.github.com\n- '*.wikipedia.org'\nconnectors:\n- linear\ncode: true\nbrowser: true\nfull_access: true\napproval: ask\n---\nKeep the research notes current.\n",
-      "hash": "c93009172c31a4c126401336749037d8b23699661a18c61dc9f94abc7f89b94e",
-      "json": "{\"tools\":[\"*\",\"tasks__create\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}"
+      "hash": "d980849b8a7035ed3ce074fe29d7c6e1785bfaf3c0e2805efae1ebf1a05cbf98",
+      "json": "{\"tools\":[\"*\",\"tasks__create\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"env\":[],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}"
     },
     {
       "name": "the provider counts",
       "path": "Orbs/Research/Research.md",
       "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb\nprovider: openai\ntools:\n- '*'\nreads: []\nwrites:\n- '[[Research]]'\ntriggers:\n- schedule @daily\nnetwork:\n- api.github.com\n- '*.wikipedia.org'\nconnectors:\n- linear\ncode: true\nbrowser: true\nfull_access: true\napproval: ask\n---\nKeep the research notes current.\n",
-      "hash": "ea2665ca5d61c0ea8da437bf529a49bed1fc60ab796023d172a7dadb96d6d783",
-      "json": "{\"tools\":[\"*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"openai\"}"
+      "hash": "44f0086c115cc26852945265413947d9c50a930019f41cd75257fea8bbdcfa0f",
+      "json": "{\"tools\":[\"*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"env\":[],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"openai\"}"
     },
     {
       "name": "a new Orb's defaults",
       "path": "Orbs/A/A.md",
       "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8v\ntype: orb\ntools:\n- '*'\nreads: []\nwrites:\n- '*'\ncode: true\nbrowser: true\nfull_access: false\n---\n",
-      "hash": "e423a69458fb992617595d9cdc3badfa555fbd00072a37c21015a8d07505995e",
-      "json": "{\"tools\":[\"*\"],\"reads\":[],\"writes\":[\"*\"],\"triggers\":[],\"network\":[],\"connectors\":[],\"code\":true,\"browser\":true,\"full_access\":false,\"approval\":\"auto\",\"provider\":null}"
+      "hash": "ff6e7a714f444122847492a79c4457594574e271c366d14bbcb8c7ab76babf24",
+      "json": "{\"tools\":[\"*\"],\"reads\":[],\"writes\":[\"*\"],\"triggers\":[],\"network\":[],\"connectors\":[],\"env\":[],\"code\":true,\"browser\":true,\"full_access\":false,\"approval\":\"auto\",\"provider\":null}"
     }
   ],
   "fits": [

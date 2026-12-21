@@ -1108,6 +1108,12 @@ impl Ai {
             env.push(("PIP_USE_DEPRECATED".into(), "legacy-certs".into()));
         }
 
+        if let Some(orb) = &orb {
+            for (key, value) in self.orb_env_values(engine, orb) {
+                env.retain(|(existing, _)| existing != &key);
+                env.push((key, value));
+            }
+        }
         // A host name carrying workspace text is refused before DNS even
         // when the Orb's `network` holds it, so it asks every time.
         if let Some(proxy) = &commands.proxy {

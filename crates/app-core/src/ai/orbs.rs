@@ -872,6 +872,15 @@ impl Ai {
 
     /// Create an Orb named `title`, with an empty `Memory.md` beside it.
     pub(crate) fn create_orb(&self, title: &str) -> Result<AiOrb, ServiceError> {
+        self.create_orb_with_template(title, OrbTemplate::Blank)
+    }
+
+    /// Create an Orb named `title` from a starter template.
+    pub(crate) fn create_orb_with_template(
+        &self,
+        title: &str,
+        template: OrbTemplate,
+    ) -> Result<AiOrb, ServiceError> {
         let engine = self.orb_engine()?;
         let title = title.trim();
         if title.is_empty() {
@@ -896,20 +905,40 @@ impl Ai {
                 &registry,
             )
             .map_err(service_error)?;
+        let (avatar, color, triggers, body, heartbeat_body) = match template {
+            OrbTemplate::Blank => (Value::Null, Value::Null, json!([]), String::new(), None),
+            OrbTemplate::DailyBriefing => (
+                Value::String("☀️".to_owned()),
+                Value::String("orange".to_owned()),
+                json!(["schedule 0 8 * * 1-5 active_hours 07:00-12:00"]),
+                "Prepare a short weekday morning briefing. Read open tasks due soon, today's calendar events, and recent notes. List what needs action first with links to the relevant files. If nothing changed, answer HEARTBEAT_OK.".to_owned(),
+                Some("- Check tasks due today or overdue.\n- Check today's events.\n- Reply HEARTBEAT_OK if nothing needs attention.\n"),
+            ),
+        };
+        if let Some(heartbeat_body) = heartbeat_body {
+            engine
+                .create_object_checked(
+                    CreateObjectInput {
+                        object_type: "note".to_owned(),
+                        title: String::new(),
+                        body: heartbeat_body.to_owned(),
+                        relative_path: Some(orb::beside(&path, orb::HEARTBEAT_FILE)),
+                        properties: BTreeMap::new(),
+                    },
+                    &registry,
+                )
+                .map_err(service_error)?;
+        }
         let created = engine
             .create_object_checked(
                 CreateObjectInput {
                     object_type: orb::ORB_TYPE.to_owned(),
                     title: String::new(),
-                    body: String::new(),
+                    body,
                     relative_path: Some(path),
-                    // The identity fields go in as null, so the file shows
-                    // what you can set.
-                    // A new Orb may use Noura's tools, the web, code and a
-                    // browser across the whole workspace, sandboxed.
                     properties: record_properties(&[
-                        ("avatar", Value::Null),
-                        ("color", Value::Null),
+                        ("avatar", avatar),
+                        ("color", color),
                         ("provider", Value::Null),
                         ("model", Value::Null),
                         ("effort", Value::Null),
@@ -917,6 +946,8 @@ impl Ai {
                         ("reads", json!([])),
                         ("writes", json!([orb::EVERYTHING])),
                         ("memory", Value::String("[[Memory]]".to_owned())),
+                        ("triggers", triggers),
+                        ("env", json!([])),
                         ("code", Value::Bool(true)),
                         ("browser", Value::Bool(false)),
                         ("full_access", Value::Bool(false)),
@@ -926,13 +957,89 @@ impl Ai {
             )
             .map_err(service_error)?;
         let orb = orb::read_orb(&created.value).map_err(|problem| problem_error(&problem))?;
-        // You made it on this device, so this device grants what its file
-        // declares. Should that fail, the Orb waits for review.
         if let Err(error) = self.grant_orb(&engine, &orb) {
             tracing::warn!(?error, "a new Orb's grant wasn't signed");
         }
         self.changed();
         Ok(self.public_orb(&orb, None, self.orbs_held()))
+    }
+
+    /// Store a secret value in the OS keychain for an Orb's approved `env`
+    /// variable binding. Never writes secrets to workspace files or SQLite.
+    pub(crate) fn set_orb_env_secret(
+        &self,
+        orb_id: &str,
+        var_name: &str,
+        value: &str,
+    ) -> Result<(), ServiceError> {
+        let engine = self.orb_engine()?;
+        let orb = read(&engine, orb_id)?;
+        if !orb::valid_env_var(var_name) || !orb.env.iter().any(|known| known == var_name) {
+            return Err(ServiceError::Failed(
+                "Add this variable to the Orb's env list and approve it first.".to_owned(),
+            ));
+        }
+        let reference = orb_env_ref(orb_id, var_name);
+        self.credentials.set(&reference, value).map_err(|_| {
+            ServiceError::Failed("Couldn't save the secret in the keychain.".to_owned())
+        })
+    }
+
+    /// Delete a stored secret value for an Orb's `env` binding.
+    pub(crate) fn delete_orb_env_secret(
+        &self,
+        orb_id: &str,
+        var_name: &str,
+    ) -> Result<(), ServiceError> {
+        let reference = orb_env_ref(orb_id, var_name);
+        self.credentials.delete(&reference).map_err(|_| {
+            ServiceError::Failed("Couldn't remove the secret from the keychain.".to_owned())
+        })
+    }
+
+    /// Which of an Orb's approved `env` variable bindings have a keychain
+    /// value configured (names and booleans only, never secret values).
+    pub(crate) fn orb_env_configured(
+        &self,
+        orb_id: &str,
+    ) -> Result<Vec<(String, bool)>, ServiceError> {
+        let engine = self.orb_engine()?;
+        let orb = read(&engine, orb_id)?;
+        let mut out = Vec::with_capacity(orb.env.len());
+        for var in &orb.env {
+            let reference = orb_env_ref(orb_id, var);
+            let present = self
+                .credentials
+                .get_optional(&reference)
+                .ok()
+                .flatten()
+                .is_some();
+            out.push((var.clone(), present));
+        }
+        Ok(out)
+    }
+
+    /// Secret `(name, value)` pairs injected strictly into a granted Orb's
+    /// child command environment. Never logged or included in prompts.
+    pub(super) fn orb_env_values(
+        &self,
+        engine: &WorkspaceEngine,
+        orb: &Orb,
+    ) -> Vec<(String, String)> {
+        if orb.env.is_empty() || !self.orb_granted(engine, orb) {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for var in &orb.env {
+            if !orb::valid_env_var(var) {
+                continue;
+            }
+            let reference = orb_env_ref(&orb.id, var);
+            if let Ok(Some(secret)) = self.credentials.get_optional(&reference) {
+                out.push((var.clone(), secret));
+            }
+        }
+        out
     }
 
     /// The Orb `id`, its thread and the thread's messages.
@@ -950,7 +1057,32 @@ impl Ai {
         let Some(thread) = thread else {
             return Ok((public, None, Vec::new()));
         };
-        let (chat, messages) = self.read_chat(&thread)?;
+        let (chat, mut messages) = self.read_chat(&thread)?;
+        if let Ok(raw) = engine.read_chat(&thread) {
+            let mut quiet_runs: std::collections::HashSet<String> = runs(&engine, Some(id))
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|run| run.quiet)
+                .map(|run| run.id)
+                .collect();
+            for message in &raw.messages {
+                if message.kind == local_core::ChatMessageKind::Assistant
+                    && message.status == local_core::ChatMessageStatus::Completed
+                    && orb::is_quiet(&message.content)
+                {
+                    quiet_runs.insert(message.run_id.clone());
+                }
+            }
+            if !quiet_runs.is_empty() {
+                let quiet_ids: std::collections::HashSet<&str> = raw
+                    .messages
+                    .iter()
+                    .filter(|message| quiet_runs.contains(&message.run_id))
+                    .map(|message| message.id.as_str())
+                    .collect();
+                messages.retain(|message| !quiet_ids.contains(message.id.as_str()));
+            }
+        }
         Ok((public, Some(chat), messages))
     }
 
@@ -2014,15 +2146,58 @@ pub(super) fn file_effort(effort: AiEffort) -> Effort {
     }
 }
 
+/// Starter template used when creating an Orb.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OrbTemplate {
+    Blank,
+    DailyBriefing,
+}
+
+fn orb_env_ref(orb_id: &str, var_name: &str) -> String {
+    format!("orb-env/{orb_id}/{var_name}")
+}
+
+/// Status of an Orb's `Heartbeat.md` for a scheduled run.
+pub(super) enum Heartbeat {
+    /// `Heartbeat.md` has actionable items to send.
+    Checklist(String),
+    /// `Heartbeat.md` exists with no actionable items (or is missing on an
+    /// Orb with empty instructions): skip the LLM call completely (0 tokens).
+    Empty,
+    /// `Heartbeat.md` is missing, and the Orb has its own instructions.
+    Missing,
+}
+
+/// Inspect the Orb's `Heartbeat.md` so empty/headings-only checklists skip
+/// scheduled runs with zero tokens.
+pub(super) fn heartbeat_status(engine: &WorkspaceEngine, orb: &Orb) -> Heartbeat {
+    let path = orb::beside(&orb.relative_path, orb::HEARTBEAT_FILE);
+    match note_body(engine, &path) {
+        Some(body) => {
+            if orb::heartbeat_has_items(&body) {
+                Heartbeat::Checklist(cut(body.trim(), MAX_MEMORY_CHARS))
+            } else {
+                Heartbeat::Empty
+            }
+        }
+        None => {
+            if orb.instructions.trim().is_empty() {
+                Heartbeat::Empty
+            } else {
+                Heartbeat::Missing
+            }
+        }
+    }
+}
+
 /// The checklist in the Orb's `Heartbeat.md`, as a scheduled run's
 /// message, when the file has one.
+#[allow(dead_code)]
 pub(super) fn heartbeat(engine: &WorkspaceEngine, orb: &Orb) -> Option<String> {
-    let body = note_body(
-        engine,
-        &orb::beside(&orb.relative_path, orb::HEARTBEAT_FILE),
-    )?;
-    let body = body.trim();
-    (!body.is_empty()).then(|| cut(body, MAX_MEMORY_CHARS))
+    match heartbeat_status(engine, orb) {
+        Heartbeat::Checklist(body) => Some(body),
+        Heartbeat::Empty | Heartbeat::Missing => None,
+    }
 }
 
 /// The message a trigger's event gives the Orb: what happened and, when

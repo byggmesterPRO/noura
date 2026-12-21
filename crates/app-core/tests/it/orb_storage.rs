@@ -70,7 +70,7 @@ fn a_new_orb_is_a_folder_with_its_file_and_memory_on_disk_in_canonical_order() {
     // A new Orb may use Noura's core tools and sandboxed commands across the
     // workspace, with browser off.
     assert_eq!(
-        lines[2..22],
+        lines[2..23],
         [
             "type: orb",
             "avatar: null",
@@ -87,6 +87,7 @@ fn a_new_orb_is_a_folder_with_its_file_and_memory_on_disk_in_canonical_order() {
             "triggers: []",
             "network: []",
             "connectors: []",
+            "env: []",
             "code: true",
             "browser: false",
             "full_access: false",
@@ -94,7 +95,7 @@ fn a_new_orb_is_a_folder_with_its_file_and_memory_on_disk_in_canonical_order() {
             "paused: false",
         ]
     );
-    assert!(lines[22].starts_with("created: "));
+    assert!(lines[23].starts_with("created: "));
     assert!(file.ends_with("\n---\n"), "{file}");
     let memory = text(&fixture.root, "Orbs/Weekly review/Memory.md");
     assert!(memory.starts_with("---\nid: note_"), "{memory}");

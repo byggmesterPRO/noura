@@ -852,6 +852,7 @@ mod tests {
             triggers: Vec::new(),
             network: Vec::new(),
             connectors: Vec::new(),
+            env: Vec::new(),
             code: true,
             browser: true,
             full_access: false,

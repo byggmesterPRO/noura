@@ -40,21 +40,23 @@ pub const WEB_TOOLS: [&str; 2] = ["web_search", "web_fetch"];
 /// Noura's command tools, which a plain chat offers on desktop.
 pub const COMMAND_TOOLS: [&str; 2] = ["bash", "bash_poll"];
 
-/// Noura's core tools and command tools, as a plain chat offers them while
-/// web search is off.
+/// Noura's core tools, `propose_change`, and command tools, as a plain chat
+/// offers them while web search is off.
 pub fn chat_tools_offline() -> Vec<String> {
     NOTE_TOOLS
         .iter()
+        .chain(["propose_change"].iter())
         .chain(COMMAND_TOOLS.iter())
         .map(|tool| (*tool).to_owned())
         .collect()
 }
 
-/// Noura's core tools, the web tools, and the command tools, as a plain
-/// chat offers them while web search is on. Plugin tools are not injected.
+/// Noura's core tools, `propose_change`, the web tools, and the command tools,
+/// as a plain chat offers them while web search is on. Plugin tools are not injected.
 pub fn chat_tools(_plugin_tools: &[&str]) -> Vec<String> {
     NOTE_TOOLS
         .iter()
+        .chain(["propose_change"].iter())
         .chain(WEB_TOOLS.iter())
         .chain(COMMAND_TOOLS.iter())
         .map(|tool| (*tool).to_owned())
