@@ -98,6 +98,10 @@ fn agent_reads_noura_docs_and_creates_indexed_objects() {
                 "bash".to_owned(),
                 json!({ "command": "printf '%s' \"$NOURA_DOCS\"" }),
             ),
+            5 => Reply::Call(
+                "read".to_owned(),
+                json!({ "link": "noura-docs://workspace-format.md" }),
+            ),
             _ => Reply::Text("Created.".to_owned()),
         }
     });
@@ -133,6 +137,16 @@ fn agent_reads_noura_docs_and_creates_indexed_objects() {
         json!("tool-not-found"),
         "{traversal}"
     );
+
+    let doc_link = ai::tool_result(&mut app, &fixture.root, "call_6");
+    assert!(
+        doc_link["body"]
+            .as_str()
+            .unwrap_or("")
+            .contains("type: task"),
+        "{doc_link}"
+    );
+    assert_eq!(doc_link["readonly"], json!(true), "{doc_link}");
 
     let engine = app.workspace_engine().unwrap();
     for (object_type, expected_prefix, expected_path) in [

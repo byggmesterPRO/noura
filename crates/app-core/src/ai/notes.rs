@@ -350,14 +350,18 @@ pub(super) fn read_path(
 fn read(engine: &WorkspaceEngine, reader: &Reader<'_>, arguments: &Value) -> Settled {
     let path = match (text(arguments, "link"), text(arguments, "path")) {
         (Some(link), None) => {
-            let link = link.trim_start_matches("[[").trim_end_matches("]]");
-            match engine.resolve_link(reader.from, link) {
-                Ok(Some(path)) => path,
-                _ => {
-                    return failed(
-                        tools::TOOL_NOT_FOUND,
-                        "No file in the workspace has that title.",
-                    );
+            let trimmed = link.trim_start_matches("[[").trim_end_matches("]]");
+            if super::docs::is_docs_path(trimmed, reader.docs_dir) {
+                trimmed.to_owned()
+            } else {
+                match engine.resolve_link(reader.from, trimmed) {
+                    Ok(Some(path)) => path,
+                    _ => {
+                        return failed(
+                            tools::TOOL_NOT_FOUND,
+                            "No file in the workspace has that title.",
+                        );
+                    }
                 }
             }
         }

@@ -71,6 +71,7 @@ mod link_fragments;
 mod link_report;
 mod link_suggestions;
 mod links_by_title;
+mod live_anthropic;
 mod location;
 mod mcp_bridge;
 mod mcp_settings;
