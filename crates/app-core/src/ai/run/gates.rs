@@ -1431,16 +1431,6 @@ impl Ai {
         None
     }
 
-    /// Whether a call approval of yours now covers `ask`, as one another
-    /// device signed while the run waited.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "kept for callers checking allow-only decisions")
-    )]
-    pub(crate) fn approved_elsewhere(&self, engine: &WorkspaceEngine, ask: &Ask) -> bool {
-        self.decision_elsewhere(engine, ask) == Some(true)
-    }
-
     /// Note that you approved a call that asked for `reason` in the run
     /// `run`, so a read outside its `reads` or a write outside its
     /// `writes` that you allowed can go ahead.
