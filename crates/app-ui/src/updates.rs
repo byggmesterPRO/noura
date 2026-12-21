@@ -22,6 +22,15 @@ pub(crate) fn update_settings(ui: &mut Ui, app: &mut App) {
     let palette = Palette::of(ui.ctx());
 
     if let UpdateStatus::Unavailable { reason } = &status {
+        let reason = if reason == "This build doesn't update itself." {
+            lang.pick(
+                "This build doesn't update itself.",
+                "Cette version ne se met pas à jour automatiquement.",
+                "Esta compilación no se actualiza automáticamente.",
+            )
+        } else {
+            reason.as_str()
+        };
         let label = match lang {
             app_core::i18n::Lang::En => format!("Version {version}. {reason}"),
             app_core::i18n::Lang::Fr => format!("Version {version}. {reason}"),

@@ -111,7 +111,7 @@ fn card(
                 let end_room = if inline {
                     actions
                         .iter()
-                        .map(|action| button(action).measure(ui) + SPACE_8)
+                        .map(|action| button(action, lang).measure(ui) + SPACE_8)
                         .sum::<f32>()
                 } else {
                     0.0
@@ -184,7 +184,7 @@ fn card(
                         }
                         if !inline {
                             ui.add_space(SPACE_4);
-                            pressed = buttons(ui, &actions, text_width);
+                            pressed = buttons(ui, &actions, text_width, lang);
                         }
                     });
                     if inline {
@@ -198,7 +198,7 @@ fn card(
                             |ui| {
                                 ui.spacing_mut().item_spacing.x = SPACE_8;
                                 for action in actions.iter().rev() {
-                                    if button(action).show(ui).clicked() {
+                                    if button(action, lang).show(ui).clicked() {
                                         pressed = Some(action.clone());
                                     }
                                 }
@@ -228,7 +228,7 @@ fn avatar(ui: &mut Ui, item: &WaitingItem) {
 
 /// An action's button: Allow stands out, Deny and a question's choices
 /// are outlined, and the others are quiet.
-fn button(action: &WaitingAction) -> Btn<'_> {
+fn button(action: &WaitingAction, lang: app_core::i18n::Lang) -> Btn<'_> {
     let variant = match action {
         WaitingAction::Allow | WaitingAction::ApproveProposal | WaitingAction::ApprovePlugin => {
             Variant::Default
@@ -244,13 +244,20 @@ fn button(action: &WaitingAction) -> Btn<'_> {
         }
         WaitingAction::SignIn | WaitingAction::Pay => Variant::Default,
     };
-    Btn::new(action.label()).variant(variant).size(Size::Sm)
+    Btn::new(action.label_in(lang))
+        .variant(variant)
+        .size(Size::Sm)
 }
 
 /// The row of buttons under an item's lines, `width` wide: its actions
 /// in order, with Details or Reply at the row's end. Returns the one you
 /// pressed.
-fn buttons(ui: &mut Ui, actions: &[WaitingAction], width: f32) -> Option<WaitingAction> {
+fn buttons(
+    ui: &mut Ui,
+    actions: &[WaitingAction],
+    width: f32,
+    lang: app_core::i18n::Lang,
+) -> Option<WaitingAction> {
     let mut pressed = None;
     let (lead, last) = match actions.split_last() {
         Some((last, lead)) if matches!(last, WaitingAction::Details | WaitingAction::Reply) => {
@@ -263,14 +270,14 @@ fn buttons(ui: &mut Ui, actions: &[WaitingAction], width: f32) -> Option<Waiting
         ui.spacing_mut().item_spacing.x = SPACE_8;
         let mut used = 0.0;
         for action in lead {
-            let shown = button(action);
+            let shown = button(action, lang);
             used += shown.measure(ui) + SPACE_8;
             if shown.show(ui).clicked() {
                 pressed = Some(action.clone());
             }
         }
         if let Some(last) = last {
-            let last_button = button(last);
+            let last_button = button(last, lang);
             // The space before the last button is followed by a gap too.
             let room = (width - used - last_button.measure(ui) - SPACE_8).max(0.0);
             ui.add_space(room);
