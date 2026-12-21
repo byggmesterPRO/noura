@@ -192,6 +192,10 @@ impl System for NoSystem {
         Err(unavailable())
     }
 
+    fn locale(&self) -> Option<String> {
+        Some("en-US".to_owned())
+    }
+
     /// Keys that last as long as the service that asked for them.
     fn credential_vault(&self) -> std::sync::Arc<dyn local_core::CredentialVault> {
         std::sync::Arc::new(local_core::MemoryVault::new())

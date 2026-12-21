@@ -34,6 +34,7 @@ mod files;
 pub mod folder_sync;
 pub mod gallery_previews;
 pub mod grants;
+pub mod i18n;
 mod ignored;
 mod image_density;
 mod inbox;
@@ -287,7 +288,8 @@ pub use plugins::{
     PluginView, SHIPPED_PLUGINS, ShippedProblem, UpdateCheck, check_shipped_plugins,
 };
 pub use preferences::{
-    ACTUAL_SIZE, Appearance, EditorFont, LineWidth, Preferences, TextSize, ZOOM_LEVELS,
+    ACTUAL_SIZE, Appearance, EditorFont, LanguageChoice, LineWidth, Preferences, TextSize,
+    ZOOM_LEVELS,
 };
 pub use problems::Problem;
 pub use quick_open::QuickOpenMatch;

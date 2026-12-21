@@ -19,12 +19,13 @@ use std::{
 use local_core::{ChangeCounts, WorkspaceEngine};
 
 use crate::{
-    AppError, FileTree, PendingWrites, PluginTool, Preferences, Problem, System, Updates,
-    Workspace, WorkspaceService,
+    AppError, FileTree, LanguageChoice, PendingWrites, PluginTool, Preferences, Problem, System,
+    Updates, Workspace, WorkspaceService,
     ai::{Ai, ToolBox},
     app::{Change, Listeners},
     links::LinkFiles,
     plugins::{PluginService, Plugins, SystemClock},
+    preferences::PreferencesStore,
     problems,
     remote_images::RemoteImages,
     speech_kernel::SpeechKernel,
@@ -79,6 +80,7 @@ struct Services {
     speech: Arc<SpeechKernel>,
     ai: Arc<Ai>,
     profile_keys: Arc<local_core::ProfileKeys>,
+    language: Arc<std::sync::RwLock<LanguageChoice>>,
 }
 
 /// A window's identity for this session.
@@ -132,8 +134,10 @@ pub(crate) struct Session {
     members: Mutex<Arc<dyn crate::members::MembersBackend>>,
     /// The AI providers, consents and runs every window shares.
     pub(crate) ai: Arc<Ai>,
-    /// This app data folder's profile and its credential service names.
+    /// This device's profile and its credential service names.
     profile_keys: Arc<local_core::ProfileKeys>,
+    /// The display language chosen on this device, shared with plugin locale reads.
+    language: Arc<std::sync::RwLock<LanguageChoice>>,
 }
 
 struct State {
@@ -343,6 +347,9 @@ impl Session {
             plugins.set_speech(speech.clone());
             let plugin_service = PluginService::new(plugins);
             ai.set_plugins(plugin_service.clone());
+            let language = Arc::new(std::sync::RwLock::new(
+                PreferencesStore::new(app_data).load().language,
+            ));
             let services = Services {
                 writes,
                 updates,
@@ -350,6 +357,7 @@ impl Session {
                 speech,
                 ai,
                 profile_keys,
+                language,
             };
             let gallery_previews = Arc::new(crate::gallery_previews::GalleryPreviews::new());
             let woken = session.clone();
@@ -376,6 +384,7 @@ impl Session {
             speech,
             ai,
             profile_keys,
+            language,
         } = services;
         Self {
             app_data: app_data.to_owned(),
@@ -421,6 +430,7 @@ impl Session {
             members: Mutex::new(Arc::new(crate::members::NoMembers::default())),
             ai,
             profile_keys,
+            language,
         }
     }
 
@@ -972,12 +982,24 @@ impl Session {
     /// The window `key` changed this device's preferences, which every
     /// window draws with. Returns their version.
     pub(crate) fn set_preferences(&self, key: WindowKey, preferences: Preferences) -> u64 {
+        let language_changed = {
+            let mut language = self
+                .language
+                .write()
+                .unwrap_or_else(|error| error.into_inner());
+            let changed = *language != preferences.language;
+            *language = preferences.language;
+            changed
+        };
         let mut state = self.lock();
         state.preferences = Some(preferences);
         state.preferences_version += 1;
         let version = state.preferences_version;
         let others = state.others(key);
         drop(state);
+        if language_changed {
+            self.plugins.locale_changed();
+        }
         wake(others);
         version
     }

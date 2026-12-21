@@ -151,6 +151,42 @@ impl EditorFont {
     }
 }
 
+/// The display language chosen on this device.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LanguageChoice {
+    /// Follow the operating system's locale.
+    #[default]
+    System,
+    En,
+    Fr,
+    Es,
+}
+
+impl LanguageChoice {
+    /// Every choice, in the order Settings offers them.
+    pub const ALL: [Self; 4] = [Self::System, Self::En, Self::Fr, Self::Es];
+
+    /// The label shown in Settings. Native names stay in their own language.
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::System => "System",
+            Self::En => "English",
+            Self::Fr => "Français",
+            Self::Es => "Español",
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::En => "en",
+            Self::Fr => "fr",
+            Self::Es => "es",
+        }
+    }
+}
+
 /// The zoom levels, in percent, that zoom in and zoom out step through,
 /// as in a web browser.
 pub const ZOOM_LEVELS: [u16; 11] = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200];
@@ -176,6 +212,8 @@ pub struct Preferences {
     pub files_in_every_sidebar: bool,
     /// Whether the sidebar file tree shows `.md` extensions on Markdown files.
     pub show_file_extensions: bool,
+    /// The display language chosen on this device.
+    pub language: LanguageChoice,
 }
 
 impl Default for Preferences {
@@ -189,6 +227,7 @@ impl Default for Preferences {
             spell_check: true,
             files_in_every_sidebar: false,
             show_file_extensions: false,
+            language: LanguageChoice::default(),
         }
     }
 }
@@ -226,6 +265,7 @@ struct Saved {
     spell_check: Value,
     files_in_every_sidebar: Value,
     show_file_extensions: Value,
+    language: Value,
 }
 
 impl From<Saved> for Preferences {
@@ -260,6 +300,10 @@ impl From<Saved> for Preferences {
             .show_file_extensions
             .as_bool()
             .unwrap_or(defaults.show_file_extensions);
+        let language = LanguageChoice::ALL
+            .into_iter()
+            .find(|choice| saved.language.as_str() == Some(choice.key()))
+            .unwrap_or(defaults.language);
         Self {
             appearance,
             editor_font,
@@ -269,6 +313,7 @@ impl From<Saved> for Preferences {
             spell_check,
             files_in_every_sidebar,
             show_file_extensions,
+            language,
         }
     }
 }
@@ -284,6 +329,7 @@ impl From<&Preferences> for Saved {
             spell_check: preferences.spell_check.into(),
             files_in_every_sidebar: preferences.files_in_every_sidebar.into(),
             show_file_extensions: preferences.show_file_extensions.into(),
+            language: preferences.language.key().into(),
         }
     }
 }
@@ -312,5 +358,41 @@ impl PreferencesStore {
         if let Err(error) = self.store.save(&preferences.into()) {
             tracing::warn!(%error, "the preferences could not be saved");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn language_choice_round_trips_and_falls_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = PreferencesStore::new(dir.path());
+        assert_eq!(store.load().language, LanguageChoice::System);
+
+        for choice in LanguageChoice::ALL {
+            let prefs = Preferences {
+                language: choice,
+                ..Preferences::default()
+            };
+            store.save(&prefs);
+            assert_eq!(store.load().language, choice);
+        }
+
+        let json = std::fs::read_to_string(dir.path().join("preferences.json")).unwrap();
+        assert!(json.contains("\"language\": \"es\""), "{json}");
+
+        let serialized = serde_json::to_string(&LanguageChoice::System).unwrap();
+        assert_eq!(serialized, "\"system\"");
+
+        std::fs::write(
+            dir.path().join("preferences.json"),
+            b"{\"language\": \"de\", \"zoom\": 125}",
+        )
+        .unwrap();
+        let loaded = store.load();
+        assert_eq!(loaded.language, LanguageChoice::System);
+        assert_eq!(loaded.zoom, 125);
     }
 }

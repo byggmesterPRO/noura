@@ -2400,6 +2400,16 @@ impl Plugins {
         self.send(id, Job::Redraw);
     }
 
+    /// Re-register and redraw every running plugin after the display
+    /// language changed.
+    fn locale_changed(&mut self) {
+        let ids: Vec<String> = self.running.keys().cloned().collect();
+        for id in ids {
+            self.send(&id, Job::Refresh);
+        }
+        self.changed();
+    }
+
     /// Install and keep current the plugins in `folder`, the ones that ship
     /// with Noura: one per subfolder that holds a plugin. They come from
     /// the same signed app as the kernel, so each installs once per device
