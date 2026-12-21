@@ -96,9 +96,9 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
                 "Crea tu primer Orb",
             ),
             Some(lang.pick(
-                "An Orb runs on a schedule or when events happen in your workspace.",
-                "Un Orb s'exécute selon un horaire ou lors d'événements dans votre espace.",
-                "Un Orb se ejecuta según un horario o cuando ocurren eventos en tu espacio.",
+                "An AI agent that gets work done across your workspace and computer.",
+                "Un agent IA qui accomplit le travail dans votre espace et sur votre ordinateur.",
+                "Un agente de IA que hace el trabajo en tu espacio y en tu computadora.",
             )),
             None,
         );
