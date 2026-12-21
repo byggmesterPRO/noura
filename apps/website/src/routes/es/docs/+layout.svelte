@@ -20,7 +20,7 @@
 			: `${page.url.pathname}/`,
 	);
 
-	const englishHref = $derived(
+	const baseSlugPath = $derived(
 		normalizedPath.startsWith('/es/docs/')
 			? normalizedPath.slice('/es'.length)
 			: '/docs/',
@@ -31,13 +31,19 @@
 			code: 'en' as const,
 			label: localeLabel.en,
 			lang: langTag.en,
-			href: englishHref,
+			href: baseSlugPath,
+		},
+		{
+			code: 'fr' as const,
+			label: localeLabel.fr,
+			lang: langTag.fr,
+			href: `/fr${baseSlugPath}`,
 		},
 		{
 			code: 'es' as const,
 			label: localeLabel.es,
 			lang: langTag.es,
-			href: normalizedPath,
+			href: `/es${baseSlugPath}`,
 		},
 	]);
 
