@@ -97,8 +97,11 @@ fn provider() -> Arc<Scripted> {
                 Reply::Text("I created the task for Ada.".to_owned())
             } else {
                 Reply::Call(
-                    "tasks__create".to_owned(),
-                    serde_json::json!({ "title": "Ada sends the deck" }),
+                    "write".to_owned(),
+                    serde_json::json!({
+                        "path": "Tasks/Ada sends the deck.md",
+                        "content": "---\nid: task_01jd8x3k9q2m7v4c6b1n0p5r8d\ntype: task\ntitle: Ada sends the deck\nstatus: todo\n---\n",
+                    }),
                 )
             }
         } else if request
@@ -116,16 +119,21 @@ fn provider() -> Arc<Scripted> {
 fn launch(fixture: &Fixture, system: Arc<FakeSystem>) -> App {
     let mut app = App::launch_with(fixture.app_data.path(), system);
     support::settle(&mut app);
+    app.act_on_plugin("orbs", app_core::PluginAction::SetEnabled(true));
     app
 }
 
 #[test]
 fn a_finished_transcription_starts_the_meetings_orb_which_creates_tasks_without_asking() {
-    let files = orbs::meetings(
-        &["tasks__create"],
+    let mut files = orbs::meetings(
+        &["write"],
         &["event transcription.finished"],
         "2026-11-01T10:00:00Z",
     );
+    files[0].1 = String::from_utf8(files[0].1.clone())
+        .unwrap()
+        .replace("memory:", "writes:\n- '*'\nmemory:")
+        .into_bytes();
     let files: Vec<(&str, &[u8])> = files
         .iter()
         .map(|(path, bytes)| (path.as_str(), bytes.as_slice()))
@@ -229,7 +237,7 @@ fn a_finished_transcription_starts_the_meetings_orb_which_creates_tasks_without_
     );
     // The call changed something, so its line carries its key.
     assert!(
-        record.contains("---\n- `tasks__create` · completed · key "),
+        record.contains("---\n- `write` · completed · key "),
         "{record}"
     );
 
@@ -237,7 +245,7 @@ fn a_finished_transcription_starts_the_meetings_orb_which_creates_tasks_without_
     // Transcription's Summary, and offered only the tools it lists.
     let asked = provider.orb_requests();
     assert_eq!(asked.len(), 2, "{asked:?}");
-    assert_eq!(asked[0].tools, ["tasks__create"]);
+    assert_eq!(asked[0].tools, ["write"]);
     let system_text = &asked[0].system.join("\n");
     assert!(
         system_text.starts_with("<identity>\nYou are Meetings, an Orb"),

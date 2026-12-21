@@ -1,4 +1,4 @@
-//! Questions (ticket 04): `noura__ask` ends its run `waiting` with
+//! Questions (ticket 04): `ask` ends its run `waiting` with
 //! `limit: question`. The question waits in Waiting for you, the
 //! Inbox's section, and your answer joins the run's chat and continues
 //! the same run, also after a restart. While it waits, a message to the
@@ -20,7 +20,7 @@ use support::{
 fn fixture() -> Fixture {
     let file = orbs::orb_file(
         MEETINGS,
-        "tools:\n- noura__*\nwrites:\n- '*'\n",
+        "tools:\n- '*'\nwrites:\n- '*'\n",
         "You book trips.\n",
         "2026-11-01T10:00:00Z",
     );
@@ -31,6 +31,7 @@ fn launch(fixture: &Fixture, provider: Arc<Scripted>) -> App {
     let system = FakeSystem::new();
     system.set_clock("2026-11-16T14:00:00Z", "America/Toronto");
     let mut app = fixture.app_with(system);
+    app.act_on_plugin("orbs", app_core::PluginAction::SetEnabled(true));
     app.set_ai_client(provider);
     if app.ai_providers().is_empty() {
         app.save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
@@ -58,7 +59,7 @@ fn asking() -> Arc<Scripted> {
             }
         }
         Reply::Call(
-            "noura__ask".to_owned(),
+            "ask".to_owned(),
             json!({ "question": "Which month?", "choices": ["May", "June"] }),
         )
     })
@@ -170,7 +171,7 @@ fn a_plain_chat_shows_the_question_and_a_choice_answers_it() {
     let Some(folder) = ai::folder() else {
         return;
     };
-    plugins::install_and_enable(&mut app, folder.path(), "ai");
+    plugins::install_and_enable(&mut app, folder.path(), "chat");
     plugins::wait_until(&mut app, "the AI page shows", |app| {
         app.plugin_frame().page(ai::PAGE).cloned().is_some()
     });

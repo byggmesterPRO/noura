@@ -33,6 +33,7 @@ fn launch(fixture: &Fixture, now: &str, provider: &Arc<Scripted>) -> (App, Arc<F
     let system = FakeSystem::new();
     system.set_clock(now, "America/Toronto");
     let mut app = fixture.app_with(system.clone());
+    app.act_on_plugin("orbs", app_core::PluginAction::SetEnabled(true));
     app.set_ai_client(provider.clone());
     if app.ai_providers().is_empty() {
         app.save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
@@ -233,20 +234,18 @@ fn an_event_starts_its_orbs_once_per_object_but_never_from_an_orbs_own_tool_call
     };
     plugins::install_and_enable(&mut app, probe.path(), "probe");
 
-    // Triage's tool call emits the event, once you allow it, since the
-    // probe says nothing of what its tool does: Meetings stays still.
+    // Plugin tools aren't offered to Orb runs, so Triage's call to
+    // `probe__emit` is refused and Meetings stays still.
     app.send_to_orb(TRIAGE, "Go.").unwrap();
-    let prompt = support::ai::tool_prompt(&mut app);
-    app.answer_ai_tool(&prompt, true);
     orbs::wait_for_runs(&mut app, TRIAGE, 1);
     check(&mut app);
     let triage = orbs::runs(&app, TRIAGE);
     assert_eq!(triage[0].tool_calls, 1);
     let emitted = support::ai::tool_result(&mut app, &fixture.root, "call_1");
-    assert_eq!(emitted["answer"], "emitted ping", "{emitted}");
+    assert_eq!(emitted["error"]["code"], "tool-not-found", "{emitted}");
     assert!(
         orbs::runs(&app, MEETINGS).is_empty(),
-        "an Orb's own event starts no Orb"
+        "an Orb's own call starts no Orb"
     );
 
     // The same event from the plugin itself starts Meetings, with the
@@ -385,6 +384,7 @@ impl Executors {
             system.on_another_computer(fixture.app_data.path(), SEEDS[me]);
             system.set_clock("2026-11-18T18:00:00Z", "America/Toronto");
             let mut app = fixture.app_with(system);
+            app.act_on_plugin("orbs", app_core::PluginAction::SetEnabled(true));
             app.set_ai_client(provider.clone());
             app.save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
                 .unwrap();
@@ -519,4 +519,35 @@ fn first_executor_wins() {
     let (holder, state, signer) = executors.lease();
     assert_eq!((holder, state), (None, LeaseState::Closed));
     assert_eq!(signer, devices[first]);
+}
+
+#[test]
+fn disabling_orbs_plugin_stops_triggers_and_client_only_refuses_orb_runs() {
+    let mut files = orbs::meetings(&[], &["schedule 30 8 * * 1-5"], "2026-11-16T06:00:00Z");
+    files.push((
+        "Orbs/Meetings/Heartbeat.md".to_owned(),
+        b"- Check notes.\n".to_vec(),
+    ));
+    let fixture = fixture_with(&files);
+    let provider = Scripted::new(|_| Reply::Text("HEARTBEAT_OK".to_owned()));
+    let (mut app, _) = launch(&fixture, "2026-11-18T15:00:00Z", &provider);
+    app.act_on_plugin("orbs", app_core::PluginAction::SetEnabled(false));
+
+    check(&mut app);
+    assert!(
+        orbs::runs(&app, MEETINGS).is_empty(),
+        "disabled orbs plugin must not fire scheduled triggers"
+    );
+    assert!(provider.orb_requests().is_empty());
+
+    // ClientOnly refuses local Orb runs with a clear message.
+    app.act_on_plugin("orbs", app_core::PluginAction::SetEnabled(true));
+    app.set_executor_role(app_core::ExecutorRole::ClientOnly);
+    let error = app.send_to_orb(MEETINGS, "Run now").unwrap_err();
+    assert_eq!(
+        error.message,
+        "Orbs run on a paired computer or runner, not on this phone."
+    );
+    check(&mut app);
+    assert!(orbs::runs(&app, MEETINGS).is_empty());
 }

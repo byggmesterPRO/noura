@@ -65,7 +65,7 @@ use raw_markdown::*;
 use scan::*;
 
 pub use activity::{RunScopeGuard, UNDO_FOLDER, UNDO_KEPT_FOR, UNDO_MAX_BYTES, UndoReport};
-pub use agent_writes::{PATH_NOT_WRITABLE, TextWritten, agent_path_refusal};
+pub use agent_writes::{PATH_NOT_WRITABLE, ProposalKind, TextWritten, agent_path_refusal};
 #[cfg(any(test, feature = "test-hooks"))]
 pub use chat_journal::ChatRecoveryPoint;
 pub use consent::ConsentFile;
@@ -229,8 +229,8 @@ impl WorkspaceEngine {
             ));
         }
         let now = now_rfc3339();
-        // Every plugin that ships with Noura but AI, which you turn on
-        // yourself because it sends workspace content to a provider.
+        // Every plugin that ships with Noura except Chat and Orbs, which you
+        // turn on yourself because they send workspace content to a provider.
         let mut enabled_plugins: Vec<String> = [
             "calendar",
             "dictation",

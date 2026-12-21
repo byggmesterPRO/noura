@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use workspace_format::orb::{self, StartedBy, Trigger};
 
-use super::{INTERRUPTED, Listed, ORB_PLUGIN, OrbJob, Start, list, runs, update_record};
+use super::{INTERRUPTED, Listed, ORBS_PLUGIN, OrbJob, Start, list, runs, update_record};
 use crate::ai::run::lease::{LeaseSite, Taken};
 use crate::ai::{Ai, Record, lock, run::machine::Limits, service_error};
 use crate::store::JsonStore;
@@ -98,6 +98,12 @@ pub(crate) struct State {
     started: HashSet<String>,
     /// When triggers started each Orb's runs, for the hourly cap.
     recent: std::collections::HashMap<String, VecDeque<Timestamp>>,
+    /// Workspace file changes awaiting `watch <glob>` evaluation.
+    watch_queue: VecDeque<(String, Timestamp)>,
+    /// Last fire time per `(orb_id, path)` for watch debouncing.
+    watch_last_fired: std::collections::HashMap<(String, String), Timestamp>,
+    /// Subscription to `local-core` `file:changed` watcher events.
+    watch_rx: Option<tokio::sync::broadcast::Receiver<local_core::CoreEvent>>,
     /// When the open workspace opened, for the startup grace.
     opened: Option<Instant>,
     /// The runs a quit left were taken up.
@@ -256,11 +262,17 @@ impl Ai {
     /// checks how long you were away. The runner of the workspace before
     /// stops.
     pub(crate) fn start_orb_runner(self: &Arc<Self>) {
+        if self.executor_role() == crate::ExecutorRole::ClientOnly {
+            return;
+        }
         {
             let mut state = lock(&self.orb_triggers);
             state.events.clear();
             state.started.clear();
             state.recent.clear();
+            state.watch_queue.clear();
+            state.watch_last_fired.clear();
+            state.watch_rx = self.engine().ok().map(|engine| engine.subscribe());
             state.recovered = false;
             state.opened = Some(Instant::now());
         }
@@ -303,12 +315,25 @@ impl Ai {
     /// Check the triggers: only the waiting events, or everything once the
     /// plugins had time to start.
     fn check_orbs_with(self: &Arc<Self>, everything: bool) {
+        if self.executor_role() == crate::ExecutorRole::ClientOnly {
+            lock(&self.orb_triggers).events.clear();
+            return;
+        }
         let _checking = lock(&self.orb_checking);
         let Ok(engine) = self.engine() else {
             return;
         };
+        let orbs_enabled = engine
+            .manifest()
+            .enabled_plugins
+            .iter()
+            .any(|id| id == ORBS_PLUGIN);
         if everything && !std::mem::replace(&mut lock(&self.orb_triggers).recovered, true) {
-            self.recover_orb_runs(&engine);
+            self.recover_orb_runs(&engine, orbs_enabled);
+        }
+        if !orbs_enabled {
+            lock(&self.orb_triggers).events.clear();
+            return;
         }
         self.check_inactivity();
         self.adopt_orbs(&engine);
@@ -341,12 +366,127 @@ impl Ai {
             })
             .collect();
         if !held {
+            self.drain_watch_events();
             self.fire_events(&engine, &ready, &keys);
+            self.fire_watches(&engine, &ready, &keys);
         } else {
-            lock(&self.orb_triggers).events.clear();
+            let mut state = lock(&self.orb_triggers);
+            state.events.clear();
+            state.watch_queue.clear();
+        }
+        if everything {
+            self.claim_queued_runs(&engine, &ready, &records);
         }
         if everything && !held {
             self.fire_schedules(&engine, &ready, &records, &keys);
+        }
+    }
+
+    /// Claim and start `orb-run` records with `status: queued` sent from a
+    /// client device or targeting this device.
+    fn claim_queued_runs(
+        self: &Arc<Self>,
+        engine: &Arc<local_core::WorkspaceEngine>,
+        ready: &[(&orb::Orb, Option<&str>)],
+        records: &[orb::OrbRun],
+    ) {
+        let here = self.executor_value();
+        let here_str = here.as_str();
+        for mut record in records
+            .iter()
+            .filter(|run| run.status == orb::RunStatus::Queued)
+            .cloned()
+        {
+            if record.stop_requested {
+                let finished = self.system.now().to_string();
+                let _ = update_record(
+                    engine,
+                    &record.id,
+                    Some(&record.relative_path),
+                    &[
+                        (
+                            "status",
+                            Value::String(orb::RunStatus::Cancelled.as_str().to_owned()),
+                        ),
+                        ("stop_requested", Value::Bool(false)),
+                        ("finished", Value::String(finished)),
+                    ],
+                );
+                self.changed();
+                continue;
+            }
+            if record.orb_id == orb::DEFAULT_ORB_ID {
+                continue;
+            }
+            if lock(&self.state).runs.contains_key(&record.id) || self.orb_busy(&record.orb_id) {
+                continue;
+            }
+            if let Some(target) = record.place.as_deref()
+                && target != crate::ai::copy::THIS_DEVICE
+                && here_str != Some(target)
+                && !target
+                    .strip_prefix("runner:")
+                    .is_some_and(|runner| here_str == Some(runner))
+            {
+                continue;
+            }
+            let Some((orb, _)) = ready.iter().find(|(orb, _)| orb.id == record.orb_id) else {
+                continue;
+            };
+            if let Some(site) = self.lease_site() {
+                let (_, alone) = self.executor_rank(engine, orb, &record.id, &site);
+                match self.take_lease(&record.id, false) {
+                    Taken::Held | Taken::NoSync => {}
+                    Taken::Owed if alone => {}
+                    Taken::Owed | Taken::Lost(_) => continue,
+                }
+            }
+            let epoch = self.lease_epoch(&record.id).unwrap_or(record.epoch);
+            let place = here_str
+                .map(str::to_owned)
+                .unwrap_or_else(|| crate::ai::copy::THIS_DEVICE.to_owned());
+            if let Err(error) = update_record(
+                engine,
+                &record.id,
+                Some(&record.relative_path),
+                &[
+                    (
+                        "status",
+                        Value::String(orb::RunStatus::Running.as_str().to_owned()),
+                    ),
+                    ("executor", here.clone()),
+                    ("epoch", Value::from(epoch)),
+                    ("place", Value::String(place.clone())),
+                    ("stop_requested", Value::Bool(false)),
+                ],
+            ) {
+                tracing::warn!(code = %error.code, "a queued run wasn't claimed");
+                self.drop_lease(&record.id);
+                continue;
+            }
+            record.status = orb::RunStatus::Running;
+            record.epoch = epoch;
+            record.place = Some(place);
+            record.stop_requested = false;
+            if let Err(error) = self.restore_run(ORBS_PLUGIN, engine, &record, None) {
+                tracing::warn!(?error, "a queued run couldn't be restored on this executor");
+                self.drop_lease(&record.id);
+                continue;
+            }
+            if let Some(run) = lock(&self.state).runs.get_mut(&record.id) {
+                run.limits = crate::ai::run::budgets::limits_of(&record);
+                run.record = Some(Record::of(&record));
+            }
+            let messages = engine
+                .read_chat(&record.chat_id)
+                .map(|read| read.messages)
+                .unwrap_or_default();
+            let continuing = record.step > 0 || record.budgets > 1;
+            if let Err(error) = self.take_up(engine, &record, &messages, continuing) {
+                tracing::warn!(code = %error.code, "a queued run didn't start");
+                self.fail(&record.id, &error);
+            }
+            self.changed();
         }
     }
 
@@ -403,7 +543,7 @@ impl Ai {
                     engine,
                     Start {
                         orb: (*orb).clone(),
-                        plugin: ORB_PLUGIN.to_owned(),
+                        plugin: ORBS_PLUGIN.to_owned(),
                         started_by: StartedBy::Event,
                         trigger: Some(trigger.canonical()),
                         key: Some(key),
@@ -427,6 +567,140 @@ impl Ai {
         }
     }
 
+    /// Queue workspace-relative file paths for `watch <glob>` triggers and
+    /// wake the Orb runner.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn note_watched_files(self: &Arc<Self>, paths: &[String]) {
+        if paths.is_empty() {
+            return;
+        }
+        let now = self.system.now();
+        {
+            let mut state = lock(&self.orb_triggers);
+            for path in paths {
+                let clean = path.trim().trim_start_matches("./");
+                if clean.is_empty() || clean.starts_with('.') {
+                    continue;
+                }
+                if state.watch_queue.len() >= MAX_EVENTS * 2 {
+                    state.watch_queue.pop_front();
+                }
+                state.watch_queue.push_back((clean.to_owned(), now));
+            }
+        }
+        self.orb_signal.nudge();
+    }
+
+    fn drain_watch_events(&self) {
+        use tokio::sync::broadcast::error::TryRecvError;
+        let now = self.system.now();
+        let mut state = lock(&self.orb_triggers);
+        let Some(rx) = state.watch_rx.as_mut() else {
+            return;
+        };
+        let mut found = Vec::new();
+        loop {
+            match rx.try_recv() {
+                Ok(event) if event.event_type == "file:changed" => {
+                    if let Some(paths) = event.payload.get("paths").and_then(|p| p.as_array()) {
+                        for path in paths.iter().filter_map(|p| p.as_str()) {
+                            found.push(path.to_owned());
+                        }
+                    }
+                }
+                Ok(_) => {}
+                Err(TryRecvError::Lagged(_)) => {}
+                Err(TryRecvError::Empty | TryRecvError::Closed) => break,
+            }
+        }
+        for path in found {
+            if state.watch_queue.len() >= MAX_EVENTS * 2 {
+                state.watch_queue.pop_front();
+            }
+            state.watch_queue.push_back((path, now));
+        }
+    }
+
+    /// Fire `watch <glob>` triggers for changed files, debounced per
+    /// `(orb, path)` and capped by `RUNS_PER_HOUR`.
+    fn fire_watches(
+        self: &Arc<Self>,
+        engine: &Arc<local_core::WorkspaceEngine>,
+        orbs: &[(&orb::Orb, Option<&str>)],
+        keys: &HashSet<String>,
+    ) {
+        const WATCH_DEBOUNCE: SignedDuration = SignedDuration::from_secs(2);
+        let queued: Vec<(String, Timestamp)> = {
+            let mut state = lock(&self.orb_triggers);
+            state.watch_queue.drain(..).collect()
+        };
+        if queued.is_empty() {
+            return;
+        }
+        let now = self.system.now();
+        for (path, _at) in queued {
+            if path.starts_with('.') || path.starts_with("Chats/") {
+                continue;
+            }
+            let rev16 = engine
+                .read_raw_markdown(&path)
+                .ok()
+                .map(|read| read.revision.chars().take(16).collect::<String>())
+                .unwrap_or_else(|| "changed".to_owned());
+            for (orb, _) in orbs {
+                let home = orb::orb_home(&orb.relative_path);
+                if !home.is_empty() && path.starts_with(&format!("{home}/")) {
+                    continue;
+                }
+                for trigger in &orb.triggers {
+                    let Trigger::Watch(_) = trigger else {
+                        continue;
+                    };
+                    if !trigger.matches_watch(&path) {
+                        continue;
+                    }
+                    if self.orb_busy(&orb.id) {
+                        continue;
+                    }
+                    let debounce_key = (orb.id.clone(), path.clone());
+                    let debounced = lock(&self.orb_triggers)
+                        .watch_last_fired
+                        .get(&debounce_key)
+                        .is_some_and(|last| now.duration_since(*last) < WATCH_DEBOUNCE);
+                    if debounced {
+                        continue;
+                    }
+                    let key = orb::trigger_key(&orb.id, trigger, &format!("{path}@{rev16}"));
+                    if keys.contains(&key) || lock(&self.orb_triggers).started.contains(&key) {
+                        continue;
+                    }
+                    lock(&self.orb_triggers)
+                        .watch_last_fired
+                        .insert(debounce_key, now);
+                    let message = if super::may_read(engine, orb, &path) {
+                        format!("**Watched file changed** · `{path}`")
+                    } else {
+                        "**Watched file changed** · outside your reads".to_owned()
+                    };
+                    self.fire(
+                        engine,
+                        Start {
+                            orb: (*orb).clone(),
+                            plugin: ORBS_PLUGIN.to_owned(),
+                            started_by: StartedBy::Event,
+                            trigger: Some(trigger.canonical()),
+                            key: Some(key),
+                            object_id: None,
+                            slot: None,
+                            message,
+                            title: None,
+                        },
+                    );
+                }
+            }
+        }
+    }
+
     /// Start the schedules whose time came: each once for its last time
     /// since its previous run, or since its Orb's file last changed.
     fn fire_schedules(
@@ -443,6 +717,9 @@ impl Ai {
                 let Trigger::Schedule(schedule) = trigger else {
                     continue;
                 };
+                if !schedule.in_active_hours(now, &zone) {
+                    continue;
+                }
                 let canonical = trigger.canonical();
                 let last = records
                     .iter()
@@ -452,9 +729,10 @@ impl Ai {
                     .filter_map(|run| run.slot.as_deref()?.parse::<Timestamp>().ok())
                     .max();
                 let changed = changed.and_then(|changed| changed.parse::<Timestamp>().ok());
-                let Some(since) = last.max(changed) else {
-                    continue;
-                };
+                let since = last.max(changed).unwrap_or_else(|| {
+                    now.checked_sub(SignedDuration::from_hours(1))
+                        .unwrap_or(now)
+                });
                 let Some(slot) = schedule.missed(since, now, &zone) else {
                     continue;
                 };
@@ -469,25 +747,26 @@ impl Ai {
                     .to_zoned(zone.clone())
                     .strftime("%Y-%m-%d %H:%M")
                     .to_string();
-                let message = super::heartbeat(engine, orb).map_or_else(
-                    || {
-                        format!(
-                            "**Schedule** `{}` · {local}\n\nYour scheduled time came.",
-                            schedule.pattern()
-                        )
-                    },
-                    |checklist| {
-                        format!(
-                            "**Schedule** `{}` · {local}\n\n{checklist}",
-                            schedule.pattern()
-                        )
-                    },
-                );
+                let message = match super::heartbeat_status(engine, orb) {
+                    super::Heartbeat::Empty => {
+                        tracing::debug!(orb = %orb.id, "skipping scheduled run: empty Heartbeat.md");
+                        lock(&self.orb_triggers).started.insert(key);
+                        continue;
+                    }
+                    super::Heartbeat::Checklist(checklist) => format!(
+                        "**Schedule** `{}` · {local}\n\n{checklist}",
+                        schedule.pattern()
+                    ),
+                    super::Heartbeat::Missing => format!(
+                        "**Schedule** `{}` · {local}\n\nYour scheduled time came.",
+                        schedule.pattern()
+                    ),
+                };
                 self.fire(
                     engine,
                     Start {
                         orb: (*orb).clone(),
-                        plugin: ORB_PLUGIN.to_owned(),
+                        plugin: ORBS_PLUGIN.to_owned(),
                         started_by: StartedBy::Schedule,
                         trigger: Some(canonical),
                         key: Some(key),
@@ -607,17 +886,27 @@ impl Ai {
     /// run Noura already took up once, or one it can't, such as one whose
     /// Orb or provider went, becomes `interrupted`, and a plain chat
     /// offers Resume.
-    fn recover_orb_runs(self: &Arc<Self>, engine: &Arc<local_core::WorkspaceEngine>) {
+    fn recover_orb_runs(
+        self: &Arc<Self>,
+        engine: &Arc<local_core::WorkspaceEngine>,
+        orbs_enabled: bool,
+    ) {
         let Ok(records) = runs(engine, None) else {
             return;
         };
-        #[cfg(not(any(target_os = "ios", target_os = "android")))]
-        self.tend_commands(engine, &records);
-        self.load_questions(engine, &records);
+        if orbs_enabled {
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            self.tend_commands(engine, &records);
+            self.load_questions(engine, &records);
+        }
         for record in records
             .into_iter()
             .filter(|run| run.status == orb::RunStatus::Running)
         {
+            let plain = record.orb_id == orb::DEFAULT_ORB_ID;
+            if !plain && !orbs_enabled {
+                continue;
+            }
             if lock(&self.state).runs.contains_key(&record.id) {
                 continue;
             }
@@ -625,8 +914,6 @@ impl Ai {
                 .read_chat(&record.chat_id)
                 .map(|read| read.messages)
                 .unwrap_or_default();
-            lock(&self.state).recovering.remove(&record.chat_id);
-            let plain = record.orb_id == orb::DEFAULT_ORB_ID;
             let orb = (!plain)
                 .then(|| super::read(engine, &record.orb_id).ok())
                 .flatten();
@@ -656,6 +943,7 @@ impl Ai {
                 }
                 // Its messages read as the quit left them.
                 let _ = engine.recover_interrupted_chat(&record.chat_id);
+                lock(&ai.state).recovering.remove(&record.chat_id);
             };
             if !resumable {
                 interrupted(self);
@@ -676,6 +964,7 @@ impl Ai {
                 &[("resumed", Value::from(record.resumed + 1))],
             ) {
                 tracing::warn!(code = %error.code, "a run wasn't taken up");
+                lock(&self.state).recovering.remove(&record.chat_id);
                 continue;
             }
             let saved = Record::of(&record);
@@ -685,7 +974,8 @@ impl Ai {
                         .toolbox()
                         .map(|toolbox| toolbox.tools())
                         .unwrap_or_default();
-                    let tools = super::allowed_tools(&orb, &offered, self.web_ready());
+                    let has_mcp = !self.mcp.allowed_ids(Some(&orb)).is_empty();
+                    let tools = super::allowed_tools(&orb, &offered, self.web_ready(), has_mcp);
                     let job = OrbJob {
                         orb_id: orb.id.clone(),
                         title: orb.title.clone(),
@@ -696,7 +986,7 @@ impl Ai {
                     };
                     self.add_orb_run(
                         &record.id,
-                        (ORB_PLUGIN, &record.chat_id, &provider),
+                        (ORBS_PLUGIN, &record.chat_id, &provider),
                         true,
                         tools,
                         job,
@@ -708,6 +998,7 @@ impl Ai {
                     self.add_plain_run(&record.id, &record.chat_id, &provider, tools, saved);
                 }
             }
+            lock(&self.state).recovering.remove(&record.chat_id);
             if let Some(run) = lock(&self.state).runs.get_mut(&record.id) {
                 run.limits = Limits::run(record.started_by != StartedBy::You);
             }

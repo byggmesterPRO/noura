@@ -17,7 +17,7 @@ use std::{
     collections::BTreeMap,
     ops::Range,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc::Receiver},
+    sync::{Arc, Mutex, MutexGuard, PoisonError, Weak, mpsc::Receiver},
 };
 
 use plugin_host::{Event, Grant, KernelEvent, ObjectTypes, VirtualRow};
@@ -125,17 +125,40 @@ impl Shortcuts {
 
 /// The plugins service every window shares, or the one an AI tool outside
 /// Noura runs.
+#[derive(Clone)]
 pub(crate) struct PluginService {
-    plugins: Mutex<Plugins>,
-    frame: Mutex<Arc<PluginFrame>>,
+    plugins: Arc<Mutex<Plugins>>,
+    frame: Arc<Mutex<Arc<PluginFrame>>>,
+}
+
+#[derive(Clone)]
+pub(crate) struct WeakPluginService {
+    plugins: Weak<Mutex<Plugins>>,
+    frame: Weak<Mutex<Arc<PluginFrame>>>,
+}
+
+impl WeakPluginService {
+    pub(crate) fn upgrade(&self) -> Option<PluginService> {
+        Some(PluginService {
+            plugins: self.plugins.upgrade()?,
+            frame: self.frame.upgrade()?,
+        })
+    }
 }
 
 impl PluginService {
     pub(crate) fn new(plugins: Plugins) -> Self {
         let frame = Arc::new(plugins.frame());
         Self {
-            plugins: Mutex::new(plugins),
-            frame: Mutex::new(frame),
+            plugins: Arc::new(Mutex::new(plugins)),
+            frame: Arc::new(Mutex::new(frame)),
+        }
+    }
+
+    pub(crate) fn downgrade(&self) -> WeakPluginService {
+        WeakPluginService {
+            plugins: Arc::downgrade(&self.plugins),
+            frame: Arc::downgrade(&self.frame),
         }
     }
 
@@ -253,6 +276,12 @@ impl PluginService {
     /// plugin draws again, once per listing.
     pub(crate) fn files_changed(&self, listing: u64) {
         self.with(|plugins| plugins.files_changed(listing));
+    }
+
+    /// Re-register and redraw running plugins after the display language
+    /// changed.
+    pub(crate) fn locale_changed(&self) {
+        self.with(|plugins| plugins.locale_changed());
     }
 
     /// Hand a running plugin `input`. Returns whether a running plugin

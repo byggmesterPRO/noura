@@ -193,42 +193,30 @@ pub enum Decision {
     Asks(Reason),
 }
 
-/// Noura's own tools, by their names without `noura__`, and what each
-/// declares.
+/// Noura's own core tools, by their bare names, and what each declares.
 pub const KERNEL_TOOLS: &[(&str, Effect)] = &[
-    ("search_notes", Effect::Read),
-    ("list_notes", Effect::Read),
+    ("search", Effect::Read),
+    ("list", Effect::Read),
     ("read", Effect::Read),
-    ("remember", Effect::Change),
     ("write", Effect::Change),
     ("edit", Effect::Change),
-    // The plan belongs to the run's chat, and a question only waits for
-    // you: neither changes the workspace.
-    ("plan", Effect::Read),
+    // Staging a self-extension proposal writes nothing until you approve it.
+    ("propose_change", Effect::Read),
+    ("propose_plugin", Effect::Read),
+    // A question only waits for you and changes no workspace file.
     ("ask", Effect::Read),
     ("web_search", Effect::Read),
     ("web_fetch", Effect::Read),
     // A command changes what its stage's write-back brings back, which
     // the run's undo takes back; following one only reads.
-    ("run", Effect::Change),
-    ("run_poll", Effect::Read),
-    // The browser's tools read pages. Acting on a page asks by its site
-    // (`Touch::Site`), and opening a page by its address
-    // (`Touch::UnseenUrl`), as each call's facts say.
-    ("browser_open", Effect::Read),
-    ("browser_snapshot", Effect::Read),
-    ("browser_click", Effect::Read),
-    ("browser_type", Effect::Read),
-    ("browser_select", Effect::Read),
-    ("browser_press", Effect::Read),
-    ("browser_scroll", Effect::Read),
-    ("browser_back", Effect::Read),
-    ("browser_tabs", Effect::Read),
-    ("browser_screenshot", Effect::Read),
-    ("browser_upload", Effect::Read),
+    ("bash", Effect::Change),
+    ("bash_poll", Effect::Read),
+    // Code Mode MCP tools (offered only when a run has no `bash` and >=1 MCP server).
+    ("mcp_search", Effect::Read),
+    ("mcp_call", Effect::External),
 ];
 
-/// What Noura's own tool `tool`, named without `noura__`, declares.
+/// What Noura's own tool `tool` declares.
 pub fn kernel_effect(tool: &str) -> Option<Effect> {
     KERNEL_TOOLS
         .iter()
@@ -454,7 +442,7 @@ pub fn target(reason: &Reason) -> String {
 pub fn record_tool(reason: &Reason, tool: &str) -> String {
     match reason {
         Reason::FirstOnSite(_) => "noura__browser".to_owned(),
-        Reason::TaintedHost { .. } => "noura__run".to_owned(),
+        Reason::TaintedHost { .. } => "bash".to_owned(),
         _ => tool.to_owned(),
     }
 }
@@ -477,12 +465,17 @@ pub enum ApprovalScope {
 impl ApprovalScope {
     /// The scope's label.
     pub fn label(self) -> &'static str {
+        self.label_in(crate::i18n::Lang::En)
+    }
+
+    /// The scope's label, localized for `lang`.
+    pub fn label_in(self, lang: crate::i18n::Lang) -> &'static str {
         match self {
-            Self::Once => "Once",
-            Self::Run => "This run",
-            Self::Hour => "1 hour",
-            Self::Today => "Today",
-            Self::Always => "Always",
+            Self::Once => lang.pick("Once", "Une fois", "Una vez"),
+            Self::Run => lang.pick("This run", "Cette exécution", "Esta ejecución"),
+            Self::Hour => lang.pick("1 hour", "1 heure", "1 hora"),
+            Self::Today => lang.pick("Today", "Aujourd'hui", "Hoy"),
+            Self::Always => lang.pick("Always", "Toujours", "Siempre"),
         }
     }
 }
@@ -605,8 +598,31 @@ pub fn approves(record: &Record, asked: &Asked, now: Timestamp) -> bool {
         Scope::Once => *run == asked.run && *call == asked.call && *arguments == asked.arguments,
         Scope::Run => *run == asked.run && *target == asked.target,
         Scope::Until(end) => now < end && *target == asked.target,
-        Scope::Always | Scope::Revoked => false,
+        Scope::Always | Scope::Revoked | Scope::Denied => false,
     }
+}
+
+/// Whether the call approval `record` durably denies `asked`: `scope: denied`
+/// for the same Orb, run, call, tool, target and arguments hash.
+pub fn denies(record: &Record, asked: &Asked) -> bool {
+    let Subject::Call {
+        orb,
+        run,
+        call,
+        tool,
+        target,
+        arguments,
+    } = &record.subject
+    else {
+        return false;
+    };
+    record.scope == Scope::Denied
+        && *orb == asked.orb
+        && *run == asked.run
+        && *call == asked.call
+        && *tool == asked.tool
+        && *target == asked.target
+        && *arguments == asked.arguments
 }
 
 /// The fewest normalized characters a stretch shared with workspace text
@@ -1146,6 +1162,7 @@ mod tests {
             triggers: Vec::new(),
             network: Vec::new(),
             connectors: Vec::new(),
+            env: Vec::new(),
             code: false,
             browser: false,
             full_access: false,

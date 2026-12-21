@@ -1,5 +1,5 @@
-//! Commands in a run (ADR 0011): `noura__run` runs a shell command and
-//! `noura__run_poll` follows one that's still running.
+//! Commands in a run (ADR 0011): `bash` runs a shell command and
+//! `bash_poll` follows one that's still running.
 //!
 //! A command runs in `orb-runtime`'s sandbox with the run's scratch folder,
 //! a staged copy of the workspace (`$NOURA_WORKSPACE`) and the egress proxy
@@ -38,18 +38,18 @@ use orb_runtime::{
     Exit, Mode, Output, Policy, ProcessId, RunFolders, Sandbox, SandboxStatus, Stage, StartRequest,
     Stdin,
 };
-use plugin_host::{AiToolCall, AiToolDefinition, KERNEL_PLUGIN_ID};
+use plugin_host::{AiToolCall, AiToolDefinition};
 use serde_json::{Value, json};
 use workspace_format::orb::{self, EVERYTHING, Orb, Service};
 
 use super::{Ai, lock, tools::Settled};
 use crate::approvals::{self, Decision, Reason};
 
-/// The command tool's name, without `noura__`.
-pub(crate) const RUN: &str = "run";
+/// The command tool's name.
+pub(crate) const RUN: &str = "bash";
 
 /// The tool that follows a command still running.
-pub(crate) const POLL: &str = "run_poll";
+pub(crate) const POLL: &str = "bash_poll";
 
 /// How long a command runs before its call yields.
 pub const YIELD_AFTER: Duration = Duration::from_secs(10);
@@ -146,14 +146,14 @@ pub(super) fn definitions() -> Vec<AiToolDefinition> {
     };
     vec![
         AiToolDefinition {
-            name: format!("{KERNEL_PLUGIN_ID}__{RUN}"),
+            name: RUN.to_owned(),
             description: format!(
                 "Run a shell command and return its output. It runs in {shell} in your scratch \
                  folder, $NOURA_SCRATCH, which is also $HOME. $NOURA_WORKSPACE holds a copy of the \
                  workspace: what you change there reaches the person's files once the command \
                  ends, and removals ask first. python3, pip, node and npm are on the PATH. A \
                  command still running after 10 seconds returns a session to follow with \
-                 noura__run_poll. Give `background` to keep a server running until the run ends."
+                 bash_poll. Give `background` to keep a server running until the run ends."
             ),
             input_schema: json!({
                 "type": "object",
@@ -176,7 +176,7 @@ pub(super) fn definitions() -> Vec<AiToolDefinition> {
             .to_string(),
         },
         AiToolDefinition {
-            name: format!("{KERNEL_PLUGIN_ID}__{POLL}"),
+            name: POLL.to_owned(),
             description: "Follow a command that's still running. Read more of its output, \
                           write to its input, or stop it."
                 .to_owned(),
@@ -199,6 +199,31 @@ pub(super) fn definitions() -> Vec<AiToolDefinition> {
 /// Whether `tool`, one of Noura's own, is a command tool.
 pub(super) fn is_command_tool(tool: &str) -> bool {
     matches!(tool, RUN | POLL)
+}
+
+/// Pick an installed rustup toolchain that carries `wasm32-wasip2`, preferring
+/// the toolchain pinned by Noura (`1.99.*`) so `cargo build --target wasm32-wasip2`
+/// works immediately inside the sandbox even when `default` lacks the target.
+fn wasm_rustup_toolchain(rustup_home: &Path) -> Option<String> {
+    let toolchains = rustup_home.join("toolchains");
+    let entries = std::fs::read_dir(toolchains).ok()?;
+    let mut found: Vec<String> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            if path.join("lib/rustlib/wasm32-wasip2").is_dir() {
+                entry.file_name().into_string().ok()
+            } else {
+                None
+            }
+        })
+        .collect();
+    found.sort();
+    found
+        .iter()
+        .find(|name| name.starts_with("1.99."))
+        .cloned()
+        .or_else(|| found.into_iter().next())
 }
 
 /// The command line a call to `noura__run` with `arguments` runs, for its
@@ -412,6 +437,7 @@ impl Commands {
         for session in sessions {
             let _ = session.sandbox.forget(session.process);
             lock(&session.pass).take();
+            lock(&session.mcp_bridge).take();
         }
         if !keep
             && let Some(stage) = lock(&closed.stage).take()
@@ -454,6 +480,8 @@ struct Session {
     mode: Mode,
     /// The command's proxy pass, dropped once it ends.
     pass: Mutex<Option<ProxyPass>>,
+    /// Per-command ephemeral loopback MCP bridge, dropped once the command ends.
+    mcp_bridge: Mutex<Option<super::mcp::McpBridge>>,
     /// The sequence number of the last output read.
     seq: Mutex<u64>,
     /// Where its whole output goes.
@@ -554,6 +582,9 @@ fn wanted_tools(command: &str) -> Vec<Tool> {
             tools.push(tool);
         }
     };
+    let mut has_node_cmd = false;
+    let mut has_js_ext = false;
+    let mut has_componentize_qjs = false;
     for word in command.split(|c: char| {
         c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')' | '"' | '\'' | '`' | '$')
     }) {
@@ -562,19 +593,30 @@ fn wanted_tools(command: &str) -> Vec<Tool> {
         let python = matches!(name, "python" | "python3" | "pip" | "pip3")
             || name.starts_with("python3.")
             || name.ends_with(".py");
-        let node = matches!(name, "node" | "npm" | "npx")
-            || [".js", ".mjs", ".cjs"]
-                .iter()
-                .any(|end| name.ends_with(end));
+        if matches!(name, "node" | "npm" | "npx") {
+            has_node_cmd = true;
+        }
+        if [".js", ".mjs", ".cjs"]
+            .iter()
+            .any(|end| name.ends_with(end))
+        {
+            has_js_ext = true;
+        }
+        if name == "componentize-qjs" {
+            has_componentize_qjs = true;
+        }
         if python {
             want(Tool::Python);
-        }
-        if node {
-            want(Tool::Node);
         }
         if matches!(name, "uv" | "uvx") {
             want(Tool::Uv);
         }
+    }
+    if has_node_cmd || (has_js_ext && !has_componentize_qjs) {
+        want(Tool::Node);
+    }
+    if has_componentize_qjs {
+        want(Tool::ComponentizeQjs);
     }
     tools
 }
@@ -921,7 +963,9 @@ impl Ai {
                 "This Orb doesn't run commands.",
             ));
         }
-        let full_access = orb.as_ref().is_some_and(|orb| orb.full_access);
+        let full_access = orb
+            .as_ref()
+            .map_or_else(|| self.default_orb_full_access(), |orb| orb.full_access);
         let sandboxed = !full_access && self.commands_sandboxed();
         let network = orb
             .as_ref()
@@ -1025,8 +1069,51 @@ impl Ai {
         if let Some(client) = self.commands.toolchain_client() {
             policy = policy.with_read_and_run(client.cache());
         }
+        if let Some(docs_dir) = &self.docs_dir {
+            policy = policy.with_docs_dir(docs_dir);
+        }
         for entry in &path_entries {
             policy = policy.with_path_entry(entry);
+        }
+        let mut rust_env: Vec<(String, String)> = Vec::new();
+        if let Some(home) = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(PathBuf::from)
+        {
+            let rustup = std::env::var_os("RUSTUP_HOME")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| home.join(".rustup"));
+            let cargo = std::env::var_os("CARGO_HOME")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| home.join(".cargo"));
+            let cargo_bin = cargo.join("bin");
+            if cargo_bin.is_dir() {
+                policy = policy.with_path_entry(cargo_bin);
+            }
+            if rustup.is_dir() {
+                rust_env.push(("RUSTUP_HOME".into(), rustup.to_string_lossy().into_owned()));
+                if let Some(toolchain) = wasm_rustup_toolchain(&rustup) {
+                    rust_env.push(("RUSTUP_TOOLCHAIN".into(), toolchain));
+                }
+            }
+            let registry = cargo.join("registry");
+            if registry.is_dir() {
+                let scratch_cargo = commands.folders.scratch().join(".cargo");
+                if std::fs::create_dir_all(&scratch_cargo).is_ok() {
+                    #[cfg(unix)]
+                    {
+                        let link = scratch_cargo.join("registry");
+                        if !link.exists() {
+                            let _ = std::os::unix::fs::symlink(&registry, &link);
+                        }
+                    }
+                    rust_env.push((
+                        "CARGO_HOME".into(),
+                        scratch_cargo.to_string_lossy().into_owned(),
+                    ));
+                    rust_env.push(("CARGO_NET_OFFLINE".into(), "true".into()));
+                }
+            }
         }
         let time = match (&service, timeout) {
             (Some(_), _) => SERVICE_TIMEOUT,
@@ -1057,6 +1144,7 @@ impl Ai {
             ("PIP_DISABLE_PIP_VERSION_CHECK".into(), "1".into()),
             ("PYTHONUNBUFFERED".into(), "1".into()),
         ];
+        env.extend(rust_env);
         if !full_access {
             // git reads the staged `.git`, which commands can't write.
             env.extend([
@@ -1077,18 +1165,14 @@ impl Ai {
         }
         if let Some(pass) = &pass {
             env.push(("NODE_USE_ENV_PROXY".into(), "1".into()));
-            if !sandboxed {
-                // Without a sandbox nothing holds a command to the proxy;
-                // well-behaved programs still use it.
-                for key in [
-                    "HTTP_PROXY",
-                    "HTTPS_PROXY",
-                    "ALL_PROXY",
-                    "http_proxy",
-                    "https_proxy",
-                ] {
-                    env.push((key.into(), pass.proxy_url()));
-                }
+            for key in [
+                "HTTP_PROXY",
+                "HTTPS_PROXY",
+                "ALL_PROXY",
+                "http_proxy",
+                "https_proxy",
+            ] {
+                env.push((key.into(), pass.proxy_url()));
             }
         }
         if let Some(certs) = &commands.certs
@@ -1107,6 +1191,12 @@ impl Ai {
             env.push(("PIP_USE_DEPRECATED".into(), "legacy-certs".into()));
         }
 
+        if let Some(orb) = &orb {
+            for (key, value) in self.orb_env_values(engine, orb) {
+                env.retain(|(existing, _)| existing != &key);
+                env.push((key, value));
+            }
+        }
         // A host name carrying workspace text is refused before DNS even
         // when the Orb's `network` holds it, so it asks every time.
         if let Some(proxy) = &commands.proxy {
@@ -1119,6 +1209,86 @@ impl Ai {
                     .0
                     .is_empty()
             }));
+        }
+        let allowed_mcp = self.mcp.allowed_ids(orb.as_ref());
+        let mut mcp_bridge = None;
+        if !allowed_mcp.is_empty() {
+            match super::mcp::stage_mcp_cli(commands.folders.scratch()) {
+                Ok(bin_dir) => {
+                    policy = policy.with_path_entry(bin_dir);
+                    let run_id = run.to_owned();
+                    let orb_approve = orb.clone();
+                    let run_taint = run.to_owned();
+                    let ai_approve = self.weak_self();
+                    let ai_taint = self.weak_self();
+                    let approve = Arc::new(move |server: &str, tool: &str, args: &Value| -> bool {
+                        let Some(ai) = ai_approve.upgrade() else {
+                            return false;
+                        };
+                        let Ok(engine) = ai.engine() else {
+                            return false;
+                        };
+                        if !ai.should_ask_mcp(&engine, &run_id, orb_approve.as_ref()) {
+                            return true;
+                        }
+                        let fake_call = AiToolCall {
+                            id: format!("mcp-{server}-{tool}"),
+                            name: format!("mcp:{server}/{tool}"),
+                            arguments: args.to_string(),
+                        };
+                        ai.ask_inside(
+                            &engine,
+                            &run_id,
+                            &fake_call,
+                            crate::approvals::Reason::External,
+                        )
+                    });
+                    let on_taint = Arc::new(move |server: &str, tool: &str| {
+                        let Some(ai) = ai_taint.upgrade() else {
+                            return;
+                        };
+                        let Ok(engine) = ai.engine() else {
+                            return;
+                        };
+                        let step = engine
+                            .read_object(&run_taint)
+                            .ok()
+                            .and_then(|obj| workspace_format::orb::read_orb_run(&obj).ok())
+                            .map(|rec| rec.step)
+                            .unwrap_or(0);
+                        let _ = ai.note_untrusted(
+                            &run_taint,
+                            &engine,
+                            workspace_format::orb::UntrustedEntry {
+                                step,
+                                label: "mcp".to_owned(),
+                                source: format!("{server}/{tool}"),
+                            },
+                        );
+                    });
+                    match super::mcp::McpBridge::start(
+                        self.commands.runtime().handle(),
+                        self.mcp.clone(),
+                        allowed_mcp,
+                        approve,
+                        on_taint,
+                    ) {
+                        Ok(bridge) => {
+                            let via_proxy = pass.as_ref().is_some_and(|p| {
+                                p.set_local_route(super::mcp::BRIDGE_HOST, bridge.address())
+                            });
+                            env.push(("NOURA_MCP_URL".into(), bridge.url(via_proxy)));
+                            mcp_bridge = Some(bridge);
+                        }
+                        Err(error) => {
+                            tracing::warn!(%error, "the MCP loopback bridge didn't start");
+                        }
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "the noura-mcp helper script didn't stage");
+                }
+            }
         }
         let log_file = format!("{}.log", file_name(&call.id));
         let log = commands.folders.scratch().join(".output").join(&log_file);
@@ -1153,6 +1323,7 @@ impl Ai {
             process,
             mode,
             pass: Mutex::new(pass),
+            mcp_bridge: Mutex::new(mcp_bridge),
             seq: Mutex::new(0),
             log,
             log_name,
@@ -1367,6 +1538,7 @@ impl Ai {
         lock(&commands.sessions).remove(&session.id);
         let _ = session.sandbox.forget(session.process);
         lock(&session.pass).take();
+        lock(&session.mcp_bridge).take();
         if session.service.is_some() {
             self.note_services(run, engine, commands);
         }
@@ -1815,7 +1987,7 @@ impl Ai {
                 record.id == run
                     && matches!(
                         record.status,
-                        orb::RunStatus::Running | orb::RunStatus::Waiting
+                        orb::RunStatus::Queued | orb::RunStatus::Running | orb::RunStatus::Waiting
                     )
             });
             let ours = records.iter().any(|record| record.id == run);
@@ -1881,6 +2053,16 @@ mod tests {
         assert_eq!(
             wanted_tools("pip install requests; uv --version"),
             [Tool::Python, Tool::Uv]
+        );
+        assert_eq!(
+            wanted_tools(
+                "componentize-qjs --wit plugin.wit --world plugin --js src/entry.js --sync --stub-wasi --opt-size -o dist/plugin.wasm"
+            ),
+            [Tool::ComponentizeQjs]
+        );
+        assert_eq!(
+            wanted_tools("node build.js && componentize-qjs --wit plugin.wit --js out.js"),
+            [Tool::Node, Tool::ComponentizeQjs]
         );
         assert!(wanted_tools("git status && ls -la").is_empty());
     }

@@ -28,6 +28,14 @@ pub enum WaitingAction {
     SignIn,
     /// Take over the browser to pay on the site.
     Pay,
+    /// Apply a self-extension proposal and reload skills or Orbs live.
+    ApproveProposal,
+    /// Discard a self-extension proposal without writing it.
+    DiscardProposal,
+    /// Install a validated plugin proposal, grant capabilities, and start it live.
+    ApprovePlugin,
+    /// Discard a staged plugin proposal without installing it.
+    DiscardPlugin,
 }
 
 impl WaitingItem {
@@ -55,30 +63,68 @@ impl WaitingItem {
             } else {
                 WaitingAction::SignIn
             }],
+            WaitingKind::Proposal { .. } => {
+                vec![
+                    WaitingAction::DiscardProposal,
+                    WaitingAction::ApproveProposal,
+                ]
+            }
+            WaitingKind::PluginProposal { .. } => {
+                vec![WaitingAction::DiscardPlugin, WaitingAction::ApprovePlugin]
+            }
         }
     }
 }
 
 impl WaitingAction {
-    /// Its button's label.
+    /// Its button's label (English default).
     pub fn label(&self) -> &str {
+        self.label_in(crate::i18n::Lang::En)
+    }
+
+    /// Its button's label, localized for `lang`.
+    pub fn label_in(&self, lang: crate::i18n::Lang) -> &str {
         match self {
-            Self::Allow => "Allow",
-            Self::AlwaysAllow => "Always allow",
-            Self::Deny => "Deny",
-            Self::Details => "Details",
+            Self::Allow => lang.pick("Allow", "Autoriser", "Permitir"),
+            Self::AlwaysAllow => {
+                lang.pick("Always allow", "Toujours autoriser", "Permitir siempre")
+            }
+            Self::Deny => lang.pick("Deny", "Refuser", "Denegar"),
+            Self::Details => lang.pick("Details", "Détails", "Detalles"),
             Self::Choose(choice) => choice,
-            Self::Reply => "Reply",
-            Self::Review => "Review",
-            Self::Continue => "Continue",
-            Self::SignIn => "Sign in",
-            Self::Pay => "Pay",
+            Self::Reply => lang.pick("Reply", "Répondre", "Responder"),
+            Self::Review => lang.pick("Review", "Vérifier", "Revisar"),
+            Self::Continue => lang.pick("Continue", "Continuer", "Continuar"),
+            Self::SignIn => lang.pick("Sign in", "Se connecter", "Iniciar sesión"),
+            Self::Pay => lang.pick("Pay", "Payer", "Pagar"),
+            Self::ApproveProposal => lang.pick(
+                "Approve & reload",
+                "Approuver et recharger",
+                "Aprobar y recargar",
+            ),
+            Self::DiscardProposal => lang.pick("Discard", "Ignorer", "Descartar"),
+            Self::ApprovePlugin => lang.pick(
+                "Approve & install",
+                "Approuver et installer",
+                "Aprobar e instalar",
+            ),
+            Self::DiscardPlugin => lang.pick("Discard", "Ignorer", "Descartar"),
         }
     }
 }
 
 fn gone() -> AppError {
     AppError::new("waiting_gone", "This was answered already.")
+}
+
+fn proposal_error(error: plugin_host::ServiceError) -> AppError {
+    match error {
+        plugin_host::ServiceError::NotFound(_) => {
+            AppError::new("waiting_gone", "This proposal is no longer waiting.")
+        }
+        plugin_host::ServiceError::Failed(message) => AppError::new("proposal_failed", message),
+        other => AppError::new("proposal_failed", format!("{other:?}")),
+    }
 }
 
 /// The AI service's version, the files' listing version and the calls
@@ -97,6 +143,59 @@ impl App {
     #[cfg(feature = "test-hooks")]
     pub fn add_browser_wait(&self, wait: crate::AiBrowserWait) {
         self.session.ai.add_test_browser_wait(wait);
+    }
+
+    /// Stage a self-extension proposal from a test, matching `propose_change`.
+    #[cfg(feature = "test-hooks")]
+    pub fn stage_test_proposal(&self, path: &str, content: &str) -> String {
+        self.session.ai.stage_test_proposal(path, content)
+    }
+
+    /// Pending self-extension proposals waiting for review.
+    pub fn proposals(&self) -> Vec<crate::SelfExtensionProposal> {
+        self.session.ai.proposals()
+    }
+
+    /// Apply a staged self-extension proposal, hash-pin skills or sign Orb
+    /// grants, and refresh state live.
+    pub fn approve_proposal(&mut self, id: &str) -> Result<crate::SelfExtensionProposal, AppError> {
+        self.session.ai.approve_proposal(id).map_err(proposal_error)
+    }
+
+    /// Discard a staged self-extension proposal without touching disk.
+    pub fn discard_proposal(&mut self, id: &str) -> Result<(), AppError> {
+        self.session.ai.discard_proposal(id).map_err(proposal_error)
+    }
+
+    /// Pending plugin install proposals waiting for capability approval.
+    pub fn plugin_proposals(&self) -> Vec<crate::PluginProposal> {
+        self.session.ai.plugin_proposals()
+    }
+
+    /// Approve a staged plugin proposal: install, approve capabilities, enable,
+    /// and hot-load it live in this session.
+    pub fn approve_plugin_proposal(&mut self, id: &str) -> Result<crate::PluginProposal, AppError> {
+        let proposal = self
+            .session
+            .ai
+            .approve_plugin_proposal(id)
+            .map_err(proposal_error)?;
+        self.listeners.emit(super::Change::Plugins);
+        Ok(proposal)
+    }
+
+    /// Discard a staged plugin proposal without installing it.
+    pub fn discard_plugin_proposal(&mut self, id: &str) -> Result<(), AppError> {
+        self.session
+            .ai
+            .discard_plugin_proposal(id)
+            .map_err(proposal_error)
+    }
+
+    /// Stage a plugin proposal directly from integration tests.
+    #[cfg(feature = "test-hooks")]
+    pub fn stage_test_plugin_proposal(&self, folder: &std::path::Path) -> Result<String, String> {
+        self.session.ai.stage_test_plugin_proposal(folder)
     }
 
     /// Everything that waits for you in the open workspace, newest first.
@@ -180,15 +279,26 @@ impl App {
                 let run = item.run_id().ok_or_else(gone)?.to_owned();
                 self.browser_take_over(&run)
             }
+            (WaitingKind::Proposal { proposal }, WaitingAction::ApproveProposal) => {
+                self.approve_proposal(&proposal.id).map(|_| ())
+            }
+            (WaitingKind::Proposal { proposal }, _) => self.discard_proposal(&proposal.id),
+            (WaitingKind::PluginProposal { proposal }, WaitingAction::ApprovePlugin) => {
+                self.approve_plugin_proposal(&proposal.id).map(|_| ())
+            }
+            (WaitingKind::PluginProposal { proposal }, _) => {
+                self.discard_plugin_proposal(&proposal.id)
+            }
         }
     }
 
-    /// Open the Orbs page on the run `run` of the Orb `orb`, and with
-    /// `reply` get its message box ready for your words. The AI plugin
-    /// hears which run to show; Noura opens the page.
+    /// Open the Chat or Orbs page on the run `run` of the Orb `orb`, and
+    /// with `reply` get its message box ready for your words. The owning
+    /// plugin hears which run to show; Noura opens the page.
     pub fn open_ai_run(&mut self, orb: &str, run: Option<&crate::RunRef>, reply: bool) {
-        let page = crate::plugins::page_id(crate::ai::orbs::ORB_PLUGIN, "ai");
-        self.open_page(&page, OpenAs::Kept);
+        let plugin = crate::ai::orbs::plugin_for_orb(orb);
+        let page = crate::ai::orbs::page_for_orb(orb);
+        self.open_page(page, OpenAs::Kept);
         let Some(run) = run else {
             return;
         };
@@ -199,12 +309,9 @@ impl App {
         });
         self.session
             .plugins()
-            .send(crate::plugins::PluginInput::Kernel {
-                plugin: crate::ai::orbs::ORB_PLUGIN,
-                event,
-            });
+            .send(crate::plugins::PluginInput::Kernel { plugin, event });
         if reply {
-            self.composer_focus = Some(page);
+            self.composer_focus = Some(page.to_owned());
         }
     }
 

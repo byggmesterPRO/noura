@@ -100,25 +100,13 @@ pub(crate) struct Ask {
     pub(crate) outgoing: Option<String>,
 }
 
-/// The names of the web tools and the browser tools, as a run offers
-/// them: what they return came from the web or a browser.
+/// The names of the web tools as a run offers them: what they return came
+/// from the web.
 fn is_web_call(name: &str) -> bool {
-    name.strip_prefix(&format!("{KERNEL_PLUGIN_ID}__"))
-        .is_some_and(orbs::is_web_tool)
+    orbs::is_web_tool(name)
 }
 
-fn is_browser_call(name: &str) -> bool {
-    name.strip_prefix(&format!("{KERNEL_PLUGIN_ID}__"))
-        .is_some_and(is_browser)
-}
-
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
-fn is_browser(tool: &str) -> bool {
-    crate::ai::browser::is_browser_tool(tool)
-}
-
-#[cfg(any(target_os = "ios", target_os = "android"))]
-fn is_browser(_tool: &str) -> bool {
+fn is_browser_call(_name: &str) -> bool {
     false
 }
 
@@ -179,9 +167,8 @@ fn sources_of_result(engine: &WorkspaceEngine, tool: &str, content: &str) -> Vec
         return vec![(tool.to_owned(), content.to_owned())];
     };
     let _ = engine;
-    let kernel = tool.strip_prefix(&format!("{KERNEL_PLUGIN_ID}__"));
-    match kernel {
-        Some("read") => {
+    match tool {
+        "read" => {
             let path = value
                 .get("path")
                 .and_then(Value::as_str)
@@ -195,7 +182,7 @@ fn sources_of_result(engine: &WorkspaceEngine, tool: &str, content: &str) -> Vec
                 .to_owned();
             vec![(path, text)]
         }
-        Some("search_notes") => {
+        "search" => {
             let mut found = Vec::new();
             for hit in value
                 .get("results")
@@ -223,7 +210,7 @@ fn sources_of_result(engine: &WorkspaceEngine, tool: &str, content: &str) -> Vec
                 found
             }
         }
-        Some("list_notes") => {
+        "list" => {
             let mut found = Vec::new();
             for entry in value
                 .get("entries")
@@ -310,9 +297,9 @@ fn taint_sentence(
                 .or_else(|| arguments.and_then(path_in_arguments))
                 .or_else(|| {
                     let value: Value = serde_json::from_str(content).ok()?;
-                    let key = if tool.ends_with("list_notes") {
+                    let key = if tool == "list" {
                         "entries"
-                    } else if tool.ends_with("search_notes") {
+                    } else if tool == "search" {
                         "results"
                     } else {
                         return None;
@@ -397,16 +384,6 @@ fn taint_from_entry(engine: &WorkspaceEngine, entry: &UntrustedEntry) -> String 
 }
 
 impl Policy {
-    /// The Orb's name.
-    pub(crate) fn orb_title(&self) -> &str {
-        &self.orb_title
-    }
-
-    /// The run's chat's title.
-    pub(crate) fn run_title(&self) -> &str {
-        &self.run_title
-    }
-
     /// The private and trusted text a sheet marks against.
     pub(crate) fn ask_text(&self, exclude_untrusted: bool) -> AskText {
         AskText {
@@ -605,7 +582,7 @@ impl Ai {
                 } else {
                     ApprovalMode::Auto
                 },
-                full_access: false,
+                full_access: self.default_orb_full_access(),
             },
         };
         let (run_title, messages) = engine
@@ -903,22 +880,20 @@ impl Ai {
                     touches.push(Touch::ReadOutside(path));
                 }
             }
-            "remember" => {
-                if let Some(orb) = &policy.orb
-                    && let Some(path) = orbs::memory_elsewhere(engine, orb)
-                    && engine.check_agent_write(&path).is_ok()
-                {
-                    touches.push(Touch::InstructionSurface(path));
-                }
-                touches.push(Touch::Memory);
-            }
             "write" | "edit" => {
                 if let Some(path) = files::path_of(&arguments)
                     && engine.check_agent_write(&path).is_ok()
                 {
-                    if files::instruction_surface(engine, &path) {
+                    let own_memory = policy
+                        .orb
+                        .as_ref()
+                        .is_some_and(|orb| files::is_own_memory(engine, orb, &path));
+                    if files::instruction_surface_for(engine, policy.orb.as_ref(), &path)
+                        || (own_memory && policy.context.tainted)
+                    {
                         touches.push(Touch::InstructionSurface(path.clone()));
                     } else if let Some(orb) = &policy.orb
+                        && !own_memory
                         && !files::may_write(engine, orb, &path)
                     {
                         touches.push(Touch::WriteOutside(path.clone()));
@@ -994,62 +969,13 @@ impl Ai {
                     touches.extend(address_touch(policy, url));
                 }
             }
-            "browser_open" => {
-                if let Some(url) = text("url") {
-                    touches.extend(address_touch(policy, url));
-                }
-            }
-            "run" => touches.push(Touch::Command(
+            "bash" => touches.push(Touch::Command(
                 arguments
                     .get("command")
                     .and_then(Value::as_str)
                     .unwrap_or_default()
                     .to_owned(),
             )),
-            #[cfg(not(any(target_os = "ios", target_os = "android")))]
-            "browser_click" => {
-                if let Some(url) = self.browser_click_url(run, &arguments) {
-                    touches.extend(address_touch(policy, &url));
-                }
-                let (site, sensitive, _) = self.browser_target(run, "browser_click", &arguments);
-                if let Some(site) = site
-                    && sensitive.is_none()
-                    && !crate::ai::browser::site_granted(policy.orb.as_ref(), &site)
-                {
-                    touches.push(Touch::Site(site));
-                }
-            }
-            #[cfg(not(any(target_os = "ios", target_os = "android")))]
-            tool if crate::ai::browser::acts_on_site(tool) => {
-                let (site, sensitive, _) = self.browser_target(run, tool, &arguments);
-                let fills = matches!(tool, "browser_type" | "browser_select");
-                if policy.context.tainted
-                    && let Some(site) = &site
-                    && !policy.network_has(site)
-                    && !(fills && sensitive.is_some())
-                {
-                    let outgoing = match tool {
-                        "browser_type" => text("text").map(str::to_owned),
-                        "browser_select" => text("value").map(str::to_owned),
-                        "browser_upload" => self
-                            .browser_upload_text(run, &arguments)
-                            .or_else(|| text("path").map(str::to_owned)),
-                        _ => None,
-                    };
-                    if outgoing.is_some_and(|out| policy.match_text(&out, true).is_some()) {
-                        touches.push(Touch::SendsText {
-                            site: site.clone(),
-                            to: site.clone(),
-                        });
-                    }
-                }
-                if let Some(site) = site
-                    && !(fills && sensitive.is_some())
-                    && !crate::ai::browser::site_granted(policy.orb.as_ref(), &site)
-                {
-                    touches.push(Touch::Site(site));
-                }
-            }
             _ => {}
         }
         Facts {
@@ -1101,18 +1027,6 @@ impl Ai {
         let Decision::Asks(reason) = approvals::decide(&facts, context, policy.mode) else {
             return None;
         };
-        #[cfg(not(any(target_os = "ios", target_os = "android")))]
-        let outgoing = match &reason {
-            Reason::SendsText { .. }
-                if target.plugin == KERNEL_PLUGIN_ID && target.tool == "browser_upload" =>
-            {
-                serde_json::from_str::<Value>(&call.arguments)
-                    .ok()
-                    .and_then(|arguments| self.browser_upload_text(run, &arguments))
-            }
-            _ => None,
-        };
-        #[cfg(any(target_os = "ios", target_os = "android"))]
         let outgoing: Option<String> = None;
         let (notes, text) = policy.extras(&call.arguments, &reason, outgoing.as_deref());
         let asked = Asked {
@@ -1139,7 +1053,7 @@ impl Ai {
         .then(|| serde_json::from_str::<Value>(&call.arguments).ok())
         .flatten()
         .and_then(|arguments| files::path_of(&arguments));
-        let command = (target.plugin == KERNEL_PLUGIN_ID && target.tool == "run")
+        let command = (target.plugin == KERNEL_PLUGIN_ID && target.tool == "bash")
             .then(|| serde_json::from_str::<Value>(&call.arguments).ok())
             .flatten()
             .and_then(|arguments| {
@@ -1148,13 +1062,6 @@ impl Ai {
                     .and_then(Value::as_str)
                     .map(str::to_owned)
             });
-        #[cfg(not(any(target_os = "ios", target_os = "android")))]
-        let browsing = (target.plugin == KERNEL_PLUGIN_ID
-            && crate::ai::browser::acts_on_site(&target.tool))
-        .then(|| serde_json::from_str::<Value>(&call.arguments).ok())
-        .flatten()
-        .and_then(|arguments| self.browser_ask(run, &target.tool, &arguments));
-        #[cfg(any(target_os = "ios", target_os = "android"))]
         let browsing: Option<String> = None;
         let words = ToolWords {
             plugin_name: target.plugin_name.clone(),
@@ -1272,16 +1179,23 @@ impl Ai {
             outgoing: None,
         };
         let (sender, answers) = std::sync::mpsc::channel();
-        {
+        self.persist_pending_ask(engine, run, &id, &ask);
+        let registered = {
             let mut state = lock(&self.state);
-            let Some(found) = state.runs.get_mut(run) else {
-                return false;
-            };
-            found.asks.insert(id.clone(), ask.clone());
-            found.inside_asks.insert(id.clone(), sender);
-            found.asking = Some(id.clone());
-            found.status = plugin_host::AiRunStatus::WaitingForApproval;
-            state.approvals.push_back(run.to_owned());
+            if let Some(found) = state.runs.get_mut(run) {
+                found.asks.insert(id.clone(), ask.clone());
+                found.inside_asks.insert(id.clone(), sender);
+                found.asking = Some(id.clone());
+                found.status = plugin_host::AiRunStatus::WaitingForApproval;
+                state.approvals.push_back(run.to_owned());
+                true
+            } else {
+                false
+            }
+        };
+        if !registered {
+            self.clear_pending_ask(engine, run, &id);
+            return false;
         }
         self.changed();
         self.redraw_run(run);
@@ -1298,12 +1212,25 @@ impl Ai {
             if !waiting {
                 break false;
             }
-            if self.approved_elsewhere(engine, &ask) {
+            if self.stop_requested_on_disk(run, engine) {
                 self.answered(run, &id);
-                self.note_approved(run, &ask.reason);
-                break true;
+                let _ = self.stop(run);
+                break false;
+            }
+            match self.decision_elsewhere(engine, &ask) {
+                Some(true) => {
+                    self.answered(run, &id);
+                    self.note_approved(run, &ask.reason);
+                    break true;
+                }
+                Some(false) => {
+                    self.answered(run, &id);
+                    break false;
+                }
+                None => {}
             }
         };
+        self.clear_pending_ask(engine, run, &id);
         let waited = self.system.now().duration_since(started);
         {
             let mut state = lock(&self.state);
@@ -1319,14 +1246,96 @@ impl Ai {
         allowed
     }
 
-    /// Whether a call approval of yours now covers `ask`, as one another
-    /// device signed while the run waited.
-    pub(crate) fn approved_elsewhere(&self, engine: &WorkspaceEngine, ask: &Ask) -> bool {
+    /// Persist sanitized pending ask metadata so remote devices can discover
+    /// and answer this waiting call without reading executor memory.
+    pub(crate) fn persist_pending_ask(
+        &self,
+        engine: &WorkspaceEngine,
+        run: &str,
+        call: &str,
+        ask: &Ask,
+    ) {
+        let scopes = ask
+            .scopes
+            .iter()
+            .map(|scope| match scope {
+                ApprovalScope::Once => "once".to_owned(),
+                ApprovalScope::Run => "run".to_owned(),
+                ApprovalScope::Hour => "hour".to_owned(),
+                ApprovalScope::Today => "today".to_owned(),
+                ApprovalScope::Always => "always".to_owned(),
+            })
+            .collect();
+        let details = ask
+            .notes
+            .iter()
+            .filter(|line| !line.chars().any(char::is_control))
+            .cloned()
+            .collect();
+        let pending = workspace_format::grants::PendingCallAsk {
+            run_id: run.to_owned(),
+            call_id: call.to_owned(),
+            orb_id: ask.asked.orb.clone(),
+            tool: ask.asked.tool.clone(),
+            heading: ask.action.clone(),
+            target: ask.asked.target.clone(),
+            arguments_hash: ask.asked.arguments.to_string(),
+            details,
+            scopes,
+            since: ask.since.to_string(),
+            executor: self.executor_value().as_str().map(str::to_owned),
+        };
+        if let Err(error) = self.grants.write_pending_ask(engine, &pending) {
+            tracing::warn!(?error, "pending remote approval prompt wasn't saved");
+        }
+    }
+
+    /// Remove `.noura/approvals/<run>/<call>-ask.yaml` after resolution.
+    pub(crate) fn clear_pending_ask(&self, engine: &WorkspaceEngine, run: &str, call: &str) {
+        self.grants.remove_pending_ask(engine, run, call);
+    }
+
+    /// Whether a remote client set `stop_requested: true` on `run`'s record.
+    pub(crate) fn stop_requested_on_disk(&self, run: &str, engine: &WorkspaceEngine) -> bool {
+        let hint = self.record_path(run);
+        let read = hint
+            .flatten()
+            .and_then(|path| engine.read_raw_markdown(&path).ok().map(|raw| (path, raw)))
+            .and_then(|(path, raw)| {
+                match workspace_format::parse_markdown(&path, raw.body.as_bytes()) {
+                    workspace_format::ParsedMarkdown::Managed(object) => {
+                        orb::read_orb_run(&object).ok()
+                    }
+                    _ => None,
+                }
+            })
+            .or_else(|| {
+                engine
+                    .read_object(run)
+                    .ok()
+                    .and_then(|object| orb::read_orb_run(&object).ok())
+            });
+        read.is_some_and(|record| record.stop_requested)
+    }
+
+    /// Whether a signed call approval or denial now covers `ask`: `Some(true)`
+    /// for allowed, `Some(false)` for durably denied, or `None` while waiting.
+    pub(crate) fn decision_elsewhere(&self, engine: &WorkspaceEngine, ask: &Ask) -> Option<bool> {
         let now: Timestamp = self.system.now();
-        self.grants
-            .call_approvals(engine)
+        let records = self.grants.call_approvals(engine);
+        if records
             .iter()
             .any(|record| approvals::approves(record, &ask.asked, now))
+        {
+            return Some(true);
+        }
+        if records
+            .iter()
+            .any(|record| approvals::denies(record, &ask.asked))
+        {
+            return Some(false);
+        }
+        None
     }
 
     /// Note that you approved a call that asked for `reason` in the run
@@ -1485,7 +1494,7 @@ mod tests {
             message(
                 ChatMessageKind::ToolResult,
                 Some("c1"),
-                Some("noura__web_search"),
+                Some("web_search"),
                 r#"{"results":[],"untrusted":"web"}"#,
             ),
         ];

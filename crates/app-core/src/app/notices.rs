@@ -40,11 +40,32 @@ pub struct TrayEntry {
 pub const TRAY_OPEN: &str = "open";
 pub const TRAY_STOP_ALL: &str = "stop-all";
 
-/// The menu's headings and its own entries' labels.
+/// The menu's headings and its own entries' labels (English defaults).
 pub const TRAY_WAITING: &str = "Waiting for you";
 pub const TRAY_RUNNING: &str = "Running";
 pub const TRAY_OPEN_LABEL: &str = "Open Noura";
 pub const TRAY_STOP_ALL_LABEL: &str = "Stop all Orbs";
+
+/// Localized tray menu headings and entries.
+pub fn tray_waiting_label(lang: crate::i18n::Lang) -> &'static str {
+    lang.pick("Waiting for you", "En attente", "Esperando tu respuesta")
+}
+
+pub fn tray_running_label(lang: crate::i18n::Lang) -> &'static str {
+    lang.pick("Running", "En cours", "En ejecución")
+}
+
+pub fn tray_open_label(lang: crate::i18n::Lang) -> &'static str {
+    lang.pick("Open Noura", "Ouvrir Noura", "Abrir Noura")
+}
+
+pub fn tray_stop_all_label(lang: crate::i18n::Lang) -> &'static str {
+    lang.pick(
+        "Stop all Orbs",
+        "Arrêter tous les Orbs",
+        "Detener todos los Orbs",
+    )
+}
 
 impl TrayMenu {
     /// Whether its item shows a dot: something waits for you.
@@ -76,14 +97,11 @@ impl App {
         }
         self.notices_seen = Some(versions);
         let waiting = self.waiting();
-        let orbs_page = crate::plugins::page_id(crate::ai::orbs::ORB_PLUGIN, "ai");
+        let active_page = self.active_tab().and_then(|tab| tab.page_id());
         let on_screen = OnScreen {
             waiting: focused && self.session.ai.waiting_shown(),
-            runs: focused
-                && self
-                    .active_tab()
-                    .and_then(|tab| tab.page_id())
-                    .is_some_and(|page| page == orbs_page),
+            runs: focused && active_page == Some(crate::rail::ORBS_PAGE),
+            chats: focused && active_page == Some(crate::rail::CHAT_PAGE),
         };
         let (due, gone) = self.session.ai.due_notices(on_screen, &waiting);
         for key in gone {
@@ -113,10 +131,10 @@ impl App {
     /// Open `item` as its notification or its menu bar entry does. An
     /// item answered since opens the run it waited in.
     pub fn open_waiting(&mut self, item: &WaitingItem) {
-        let page = crate::plugins::page_id(crate::ai::orbs::ORB_PLUGIN, "ai");
+        let page = crate::ai::orbs::page_for_orb(&item.orb.id);
         match &item.kind {
             WaitingKind::Approval { prompt, .. } => {
-                self.open_page(&page, OpenAs::Kept);
+                self.open_page(page, OpenAs::Kept);
                 if !self
                     .session
                     .ai
@@ -126,7 +144,7 @@ impl App {
                 }
             }
             WaitingKind::Review { .. } => {
-                self.open_page(&page, OpenAs::Kept);
+                self.open_page(page, OpenAs::Kept);
                 // An Orb approved since needs no sheet.
                 let _ = self.review_orb(&item.orb.id);
             }
@@ -137,6 +155,9 @@ impl App {
                     let _ = self.browser_take_over(run);
                 }
                 self.open_ai_run(&item.orb.id, item.run.as_ref(), false);
+            }
+            WaitingKind::Proposal { .. } | WaitingKind::PluginProposal { .. } => {
+                self.open_page(page, OpenAs::Kept);
             }
         }
     }
@@ -153,12 +174,13 @@ impl App {
                 return seen.menu.clone();
             }
         }
+        let lang = self.lang();
         let waiting = self
             .waiting()
             .iter()
             .map(|item| TrayEntry {
                 id: item.id.clone(),
-                label: item.line(),
+                label: item.line_in(lang),
                 detail: None,
             })
             .collect();

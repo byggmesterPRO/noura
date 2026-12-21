@@ -60,21 +60,39 @@ pub struct Policy {
     proxy: Option<SocketAddr>,
     limits: Limits,
     stage: Option<StageGrant>,
+    docs_dir: Option<PathBuf>,
 }
 
 impl Policy {
     /// The platform's defaults for a run: its scratch folder, the system
     /// and application folders, no network and the default limits.
     pub fn new(folders: RunFolders) -> Self {
+        let mut read_and_run = application_folders();
+        read_and_run.extend(rust_toolchain_folders());
         Self {
             folders,
-            read_and_run: application_folders(),
+            read_and_run,
             path_entries: Vec::new(),
             denied: secret_folders(),
             proxy: None,
             limits: Limits::default(),
             stage: None,
+            docs_dir: None,
         }
+    }
+
+    /// Mounts the read-only bundled documentation folder as `$NOURA_DOCS`.
+    pub fn with_docs_dir(mut self, folder: impl Into<PathBuf>) -> Self {
+        let folder = folder.into();
+        if !self.read_and_run.contains(&folder) {
+            self.read_and_run.push(folder.clone());
+        }
+        self.docs_dir = Some(folder);
+        self
+    }
+
+    pub fn docs_dir(&self) -> Option<&Path> {
+        self.docs_dir.as_deref()
     }
 
     /// Lets commands read the run's staged workspace and write the paths
@@ -190,6 +208,9 @@ impl Policy {
         set("NOURA_SCRATCH", text(folders.scratch()));
         if let Some(stage) = &self.stage {
             set("NOURA_WORKSPACE", text(&stage.root));
+        }
+        if let Some(docs_dir) = &self.docs_dir {
+            set("NOURA_DOCS", text(docs_dir));
         }
         if cfg!(windows) {
             set("PSModulePath", self.powershell_modules());
@@ -355,6 +376,28 @@ fn application_folders() -> Vec<PathBuf> {
         .into_iter()
         .map(PathBuf::from)
         .filter(|folder| folder.exists())
+        .collect()
+}
+
+/// Read-only Rust toolchain folders (never `~/.cargo/credentials*` or
+/// `config.toml`), so commands can compile offline `wasm32-wasip2` plugins
+/// without touching host credentials or network.
+fn rust_toolchain_folders() -> Vec<PathBuf> {
+    let Some(home) = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+    else {
+        return Vec::new();
+    };
+    let rustup = std::env::var_os("RUSTUP_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".rustup"));
+    let cargo = std::env::var_os("CARGO_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".cargo"));
+    [rustup, cargo.join("bin"), cargo.join("registry")]
+        .into_iter()
+        .filter(|path| path.is_dir())
         .collect()
 }
 

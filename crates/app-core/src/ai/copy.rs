@@ -10,9 +10,9 @@ use jiff::{Timestamp, tz::TimeZone};
 use serde_json::Value;
 use workspace_format::orb::{ApprovalMode, Capabilities, EVERYTHING, RunStatus};
 
-use crate::{Platform, grants::PauseReason};
+use crate::{Platform, grants::PauseReason, i18n::Lang};
 
-pub use triggers::words as trigger_words;
+pub use triggers::{words as trigger_words, words_in as trigger_words_in};
 
 /// The ID of the place that is this device.
 pub const THIS_DEVICE: &str = "this-device";
@@ -20,71 +20,104 @@ pub const THIS_DEVICE: &str = "this-device";
 /// This device's name as a place a run runs: `This Mac`, `This PC` or
 /// `This computer`.
 pub fn this_device(platform: Platform) -> &'static str {
+    this_device_in(platform, Lang::En)
+}
+
+/// This device's name localized for `lang`.
+pub fn this_device_in(platform: Platform, lang: Lang) -> &'static str {
     match platform {
-        Platform::MacOs => "This Mac",
-        Platform::Windows => "This PC",
-        Platform::Linux => "This computer",
+        Platform::MacOs => lang.pick("This Mac", "Ce Mac", "Este Mac"),
+        Platform::Windows => lang.pick("This PC", "Ce PC", "Este PC"),
+        Platform::Linux => lang.pick("This computer", "Cet ordinateur", "Este equipo"),
     }
 }
 
-/// `This Mac`, `This PC` or `This computer` in the middle of a sentence:
-/// `this Mac`.
+/// `This Mac`, `This PC` or `This computer` in the middle of a sentence.
 pub(crate) fn this_device_in_a_sentence(platform: Platform) -> &'static str {
-    match platform {
-        Platform::MacOs => "this Mac",
-        Platform::Windows => "this PC",
-        Platform::Linux => "this computer",
-    }
+    this_device_in_a_sentence_in(platform, Lang::En)
 }
 
-const MONTHS: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
+pub(crate) fn this_device_in_a_sentence_in(platform: Platform, lang: Lang) -> &'static str {
+    match platform {
+        Platform::MacOs => lang.pick("this Mac", "ce Mac", "este Mac"),
+        Platform::Windows => lang.pick("this PC", "ce PC", "este PC"),
+        Platform::Linux => lang.pick("this computer", "cet ordinateur", "este equipo"),
+    }
+}
 
 /// A day as a sentence names it: `3 December`, with its year when it
 /// isn't the year of `now`, in `zone`.
-fn day(at: Timestamp, now: Timestamp, zone: &TimeZone) -> String {
+fn day(at: Timestamp, now: Timestamp, zone: &TimeZone, lang: Lang) -> String {
     let date = at.to_zoned(zone.clone()).date();
-    let month = MONTHS[usize::try_from(date.month() - 1).unwrap_or(0)];
     if date.year() == now.to_zoned(zone.clone()).date().year() {
-        format!("{} {month}", date.day())
+        lang.format_day_month(date.day(), date.month())
     } else {
-        format!("{} {month} {}", date.day(), date.year())
+        lang.format_day_month_year(date.day(), date.month(), date.year())
     }
 }
 
-/// Why an Orb waits for review, in one sentence, as its review sheet and
-/// Waiting for you say it on `platform`, with days in `zone`.
+/// Why an Orb waits for review, in one sentence (English default).
 pub fn pause_reason(
     reason: &PauseReason,
     platform: Platform,
     now: Timestamp,
     zone: &TimeZone,
 ) -> String {
+    pause_reason_in(reason, platform, now, zone, Lang::En)
+}
+
+/// Why an Orb waits for review, localized for `lang`.
+pub fn pause_reason_in(
+    reason: &PauseReason,
+    platform: Platform,
+    now: Timestamp,
+    zone: &TimeZone,
+    lang: Lang,
+) -> String {
     match reason {
-        PauseReason::ChangedBy(name) => format!("{name} changed what it can do."),
-        PauseReason::ChangedByItself => "It changed what it can do.".to_owned(),
-        PauseReason::ChangedBySomeone => "Someone changed what it can do.".to_owned(),
+        PauseReason::ChangedBy(name) => match lang {
+            Lang::En => format!("{name} changed what it can do."),
+            Lang::Fr => format!("{name} a modifié ses autorisations."),
+            Lang::Es => format!("{name} cambió sus permisos."),
+        },
+        PauseReason::ChangedByItself => lang
+            .pick(
+                "It changed what it can do.",
+                "Ses autorisations ont changé.",
+                "Cambió sus permisos.",
+            )
+            .to_owned(),
+        PauseReason::ChangedBySomeone => lang
+            .pick(
+                "Someone changed what it can do.",
+                "Quelqu'un a modifié ses autorisations.",
+                "Alguien cambió sus permisos.",
+            )
+            .to_owned(),
         PauseReason::Ended(until) => {
-            format!("Your approval ended on {}.", day(*until, now, zone))
+            let formatted = day(*until, now, zone, lang);
+            match lang {
+                Lang::En => format!("Your approval ended on {formatted}."),
+                Lang::Fr => format!("Votre approbation a expiré le {formatted}."),
+                Lang::Es => format!("Tu aprobación venció el {formatted}."),
+            }
         }
-        PauseReason::NotHere => format!(
-            "It isn't set to run on {}.",
-            this_device_in_a_sentence(platform)
-        ),
-        PauseReason::NotApproved => "Not approved yet.".to_owned(),
-        PauseReason::Other(pause) => pause.reason().to_owned(),
+        PauseReason::NotHere => {
+            let device = this_device_in_a_sentence_in(platform, lang);
+            match lang {
+                Lang::En => format!("It isn't set to run on {device}."),
+                Lang::Fr => format!("Il n'est pas configuré pour tourner sur {device}."),
+                Lang::Es => format!("No está configurado para ejecutarse en {device}."),
+            }
+        }
+        PauseReason::NotApproved => lang
+            .pick(
+                "Not approved yet.",
+                "Pas encore approuvé.",
+                "Aún no aprobado.",
+            )
+            .to_owned(),
+        PauseReason::Other(pause) => pause.reason_in(lang).to_owned(),
     }
 }
 
@@ -107,17 +140,13 @@ pub fn duration(seconds: u64) -> String {
 }
 
 /// The day `at` falls on relative to `now`, in `zone`, as Schedule rows
-/// show it: `Today`, `Tomorrow`, a weekday within the week, or a date.
+/// show it (English default).
 pub fn day_label(at: Timestamp, now: Timestamp, zone: &TimeZone) -> String {
-    const WEEKDAYS: [&str; 7] = [
-        "Monday",
-        "Tuesday",
-        "Wednesday",
-        "Thursday",
-        "Friday",
-        "Saturday",
-        "Sunday",
-    ];
+    day_label_in(at, now, zone, Lang::En)
+}
+
+/// The day `at` falls on relative to `now`, localized for `lang`.
+pub fn day_label_in(at: Timestamp, now: Timestamp, zone: &TimeZone, lang: Lang) -> String {
     let date = at.to_zoned(zone.clone()).date();
     let today = now.to_zoned(zone.clone()).date();
     let days = date
@@ -125,13 +154,13 @@ pub fn day_label(at: Timestamp, now: Timestamp, zone: &TimeZone) -> String {
         .map(|span| i64::from(span.get_days()))
         .unwrap_or(i64::MAX);
     match days {
-        0 => "Today".to_owned(),
-        1 => "Tomorrow".to_owned(),
+        0 => lang.pick("Today", "Aujourd'hui", "Hoy").to_owned(),
+        1 => lang.pick("Tomorrow", "Demain", "Mañana").to_owned(),
         2..=6 => {
             let index = usize::try_from(date.weekday().to_monday_zero_offset()).unwrap_or(0);
-            WEEKDAYS.get(index).copied().unwrap_or("Soon").to_owned()
+            crate::i18n::capitalize(lang.weekday_name(index))
         }
-        _ => day(at, now, zone),
+        _ => day(at, now, zone, lang),
     }
 }
 
@@ -154,13 +183,17 @@ pub fn capability_lines(
 ) -> Vec<String> {
     let mut lines = Vec::new();
     for tool in &capabilities.tools {
-        if let Some((plugin, name)) = tool.split_once("__") {
+        if tool == EVERYTHING {
+            lines.push("Use Noura's tools".to_owned());
+        } else if let Some((plugin, name)) = tool.split_once("__") {
             let plugin = plugin_name(plugin);
             lines.push(if name == "*" {
                 format!("Use {plugin}")
             } else {
                 format!("Use {plugin}: {name}")
             });
+        } else {
+            lines.push(format!("Use {tool}"));
         }
     }
     if capabilities.reads.is_empty() {
@@ -214,17 +247,33 @@ pub fn capability_lines(
     lines
 }
 
-/// How a run stands or ended, in a word or two. `quiet` says it found
-/// nothing to report.
+/// How a run stands or ended, in a word or two (English default).
 pub fn run_status(status: RunStatus, quiet: bool) -> &'static str {
+    run_status_in(status, quiet, Lang::En)
+}
+
+/// How a run stands or ended, localized for `lang`.
+pub fn run_status_in(status: RunStatus, quiet: bool, lang: Lang) -> &'static str {
     match status {
-        RunStatus::Running => "Running",
-        RunStatus::Waiting => "Waiting for you",
-        RunStatus::Succeeded if quiet => "Nothing new",
-        RunStatus::Succeeded => "Done",
-        RunStatus::Interrupted | RunStatus::Cancelled => "Stopped",
-        RunStatus::Failed => "Failed",
+        RunStatus::Queued => lang.pick(
+            "Queued for your computer",
+            "En file pour votre ordinateur",
+            "En cola para tu equipo",
+        ),
+        RunStatus::Running => lang.pick("Running", "En cours", "En ejecución"),
+        RunStatus::Waiting => lang.pick("Waiting for you", "En attente", "Esperando tu respuesta"),
+        RunStatus::Succeeded if quiet => {
+            lang.pick("Nothing new", "Rien de nouveau", "Sin novedades")
+        }
+        RunStatus::Succeeded => lang.pick("Done", "Terminé", "Listo"),
+        RunStatus::Interrupted | RunStatus::Cancelled => lang.pick("Stopped", "Arrêté", "Detenido"),
+        RunStatus::Failed => lang.pick("Failed", "Échec", "Error"),
     }
+}
+
+/// How Home says a run ended once Undo run took it back, localized for `lang`.
+pub fn undone_in(lang: Lang) -> &'static str {
+    lang.pick("Undone", "Annulé", "Deshecho")
 }
 
 /// A plugin tool's names for the step table: its plugin's display name,
@@ -254,15 +303,13 @@ pub enum StepIcon {
 /// The icon of the step for `tool`.
 pub fn step_icon(tool: &str) -> StepIcon {
     match tool {
-        "noura__web_search" | "noura__web_fetch" | "web_search" | "web_fetch" => StepIcon::Web,
-        "noura__read" => StepIcon::Read,
-        "noura__write" => StepIcon::Write,
-        "noura__edit" => StepIcon::Edit,
-        "noura__ask" => StepIcon::Ask,
-        "noura__run" => StepIcon::Command,
-        "noura__search_notes" | "noura__list_notes" => StepIcon::Notes,
-        "noura__remember" => StepIcon::Memory,
-        name if name.starts_with("noura__browser_") => StepIcon::Browser,
+        "web_search" | "web_fetch" => StepIcon::Web,
+        "read" => StepIcon::Read,
+        "write" => StepIcon::Write,
+        "edit" | "propose_change" => StepIcon::Edit,
+        "ask" => StepIcon::Ask,
+        "bash" => StepIcon::Command,
+        "search" | "list" => StepIcon::Notes,
         _ => StepIcon::Plugin,
     }
 }
@@ -319,23 +366,26 @@ pub fn ask_with(tool: &str, arguments: &str, plugin: Option<&PluginWords>) -> St
     let arguments: Value = serde_json::from_str(arguments).unwrap_or_default();
     let field = |name: &str| arguments[name].as_str().map(one_line);
     match tool {
-        "noura__search_notes" => "Searched notes".to_owned(),
-        "noura__list_notes" => "Listed notes".to_owned(),
-        "noura__read" => "Read a note".to_owned(),
-        "noura__remember" => "Add to memory".to_owned(),
-        "noura__write" => match field("path") {
+        "search" => "Searched notes".to_owned(),
+        "list" => "Listed notes".to_owned(),
+        "read" => "Read a note".to_owned(),
+        "write" => match field("path") {
             Some(path) => format!("Writing {path}"),
             None => "Writing a file".to_owned(),
         },
-        "noura__edit" => match field("path") {
+        "edit" => match field("path") {
             Some(path) => format!("Editing {path}"),
             None => "Editing a file".to_owned(),
         },
-        "noura__web_search" | "web_search" => match field("query") {
+        "propose_change" => match field("path") {
+            Some(path) => format!("Proposing changes to {path}"),
+            None => "Proposing a change".to_owned(),
+        },
+        "web_search" => match field("query") {
             Some(query) => format!("Searched the web for \u{201c}{query}\u{201d}"),
             None => "Searched the web".to_owned(),
         },
-        "noura__web_fetch" | "web_fetch" => match field("url") {
+        "web_fetch" => match field("url") {
             Some(url) => format!("Read {url}"),
             None => "Read a page".to_owned(),
         },
@@ -346,11 +396,8 @@ pub fn ask_with(tool: &str, arguments: &str, plugin: Option<&PluginWords>) -> St
 /// [`doing`], with a plugin tool's manifest words when it has them.
 pub fn doing_with(tool: &str, arguments: &str, plugin: Option<&PluginWords>) -> Option<String> {
     // Following a command keeps the step its command showed.
-    if matches!(tool, "noura__plan" | "noura__run_poll") {
+    if tool == "bash_poll" {
         return None;
-    }
-    if tool.starts_with("noura__browser_") {
-        return browser_words(tool, arguments, None, false);
     }
     if let Some(plugin) = plugin
         && let Some(words) = plugin.words
@@ -371,28 +418,31 @@ pub fn doing_with(tool: &str, arguments: &str, plugin: Option<&PluginWords>) -> 
     let arguments: Value = serde_json::from_str(arguments).unwrap_or_default();
     let field = |name: &str| arguments[name].as_str().map(one_line);
     Some(match tool {
-        "noura__web_search" | "web_search" => "Searching the web".to_owned(),
-        "noura__web_fetch" | "web_fetch" => match field("url") {
+        "web_search" => "Searching the web".to_owned(),
+        "web_fetch" => match field("url") {
             Some(url) => format!("Reading {}", page(&url)),
             None => "Reading a page".to_owned(),
         },
-        "noura__read" => match field("path") {
+        "read" => match field("path") {
             Some(path) => format!("Reading {path}"),
             None => "Reading a note".to_owned(),
         },
-        "noura__write" => match field("path") {
+        "write" => match field("path") {
             Some(path) => format!("Writing {path}"),
             None => "Writing a file".to_owned(),
         },
-        "noura__edit" => match field("path") {
+        "edit" => match field("path") {
             Some(path) => format!("Editing {path}"),
             None => "Editing a file".to_owned(),
         },
-        "noura__search_notes" => "Searching notes".to_owned(),
-        "noura__list_notes" => "Listing notes".to_owned(),
-        "noura__remember" => "Remembering".to_owned(),
-        "noura__ask" => "Waiting for you".to_owned(),
-        "noura__run" => match field("command") {
+        "propose_change" => match field("path") {
+            Some(path) => format!("Proposing changes to {path}"),
+            None => "Proposing a change".to_owned(),
+        },
+        "search" => "Searching notes".to_owned(),
+        "list" => "Listing notes".to_owned(),
+        "ask" => "Waiting for you".to_owned(),
+        "bash" => match field("command") {
             Some(command) => format!("Running `{command}`"),
             None => "Running a command".to_owned(),
         },
@@ -414,11 +464,8 @@ pub fn done_with(
     result: Option<&str>,
     plugin: Option<&PluginWords>,
 ) -> Option<String> {
-    if matches!(tool, "noura__plan" | "noura__run_poll") {
+    if tool == "bash_poll" {
         return None;
-    }
-    if tool.starts_with("noura__browser_") {
-        return browser_words(tool, arguments, None, true);
     }
     if let Some(plugin) = plugin
         && let Some(words) = plugin.words
@@ -439,19 +486,19 @@ pub fn done_with(
     let arguments: Value = serde_json::from_str(arguments).unwrap_or_default();
     let field = |name: &str| arguments[name].as_str().map(one_line);
     Some(match tool {
-        "noura__web_search" | "web_search" => match field("query") {
+        "web_search" => match field("query") {
             Some(query) => format!("Searched the web for \u{201c}{query}\u{201d}"),
             None => "Searched the web".to_owned(),
         },
-        "noura__web_fetch" | "web_fetch" => match field("url") {
+        "web_fetch" => match field("url") {
             Some(url) => format!("Opened {}", page(&url)),
             None => "Opened a page".to_owned(),
         },
-        "noura__read" => match field("path") {
+        "read" => match field("path") {
             Some(path) => format!("Read {path}"),
             None => "Read a note".to_owned(),
         },
-        "noura__write" => match field("path") {
+        "write" => match field("path") {
             Some(path) => match write_verb(result) {
                 Some("Created") => format!("Created {path}"),
                 Some("Replaced") => format!("Replaced {path}"),
@@ -460,15 +507,18 @@ pub fn done_with(
             },
             None => "Wrote a file".to_owned(),
         },
-        "noura__edit" => match field("path") {
+        "edit" => match field("path") {
             Some(path) => format!("Edited {path}"),
             None => "Edited a file".to_owned(),
         },
-        "noura__search_notes" => "Searched notes".to_owned(),
-        "noura__list_notes" => "Listed notes".to_owned(),
-        "noura__remember" => "Remembered".to_owned(),
-        "noura__ask" => "Asked you".to_owned(),
-        "noura__run" => match field("command") {
+        "propose_change" => match field("path") {
+            Some(path) => format!("Proposed changes to {path}"),
+            None => "Proposed a change".to_owned(),
+        },
+        "search" => "Searched notes".to_owned(),
+        "list" => "Listed notes".to_owned(),
+        "ask" => "Asked you".to_owned(),
+        "bash" => match field("command") {
             Some(command) => format!("Ran `{command}`"),
             None => "Ran a command".to_owned(),
         },
@@ -489,75 +539,6 @@ fn write_verb(result: Option<&str>) -> Option<&'static str> {
     } else {
         Some("Replaced")
     }
-}
-
-/// What a run does while a call to the browser tool `tool` with
-/// `arguments` runs, naming the element by `element`, its name as the
-/// snapshot showed it: `Clicking "Subscribe"`, `Typing in "Email"`. Never
-/// the text typed. None for a tool that isn't the browser's.
-pub fn browser_doing(tool: &str, arguments: &str, element: Option<&str>) -> Option<String> {
-    browser_words(tool, arguments, element, false)
-}
-
-/// What a run did once a call to the browser tool `tool` ended:
-/// `Clicked "Subscribe"`, `Typed in "Email"`, `Opened twilio.com/pricing`.
-pub fn browser_done(tool: &str, arguments: &str, element: Option<&str>) -> Option<String> {
-    browser_words(tool, arguments, element, true)
-}
-
-fn browser_words(tool: &str, arguments: &str, element: Option<&str>, done: bool) -> Option<String> {
-    let tool = tool.strip_prefix("noura__browser_")?;
-    let arguments: Value = serde_json::from_str(arguments).unwrap_or_default();
-    let field = |name: &str| arguments[name].as_str().map(one_line);
-    let quoted = |text: &str| format!("\u{201c}{}\u{201d}", one_line(text));
-    let named = element.map(quoted);
-    let (doing, did) = match tool {
-        "open" => {
-            let url = field("url").map_or_else(|| "a page".to_owned(), |url| page(&url));
-            return Some(if done {
-                format!("Opened {url}")
-            } else {
-                format!("Reading {url}")
-            });
-        }
-        "snapshot" => ("Reading the page".to_owned(), "Read the page".to_owned()),
-        "click" => {
-            let what = named.unwrap_or_else(|| "on the page".to_owned());
-            (format!("Clicking {what}"), format!("Clicked {what}"))
-        }
-        "type" => {
-            let what = named.unwrap_or_else(|| "a field".to_owned());
-            (format!("Typing in {what}"), format!("Typed in {what}"))
-        }
-        "select" => {
-            let what =
-                field("value").map_or_else(|| "an option".to_owned(), |value| quoted(&value));
-            (format!("Picking {what}"), format!("Picked {what}"))
-        }
-        "press" => {
-            let key = field("key").unwrap_or_else(|| "a key".to_owned());
-            (format!("Pressing {key}"), format!("Pressed {key}"))
-        }
-        "scroll" => ("Scrolling".to_owned(), "Scrolled".to_owned()),
-        "back" => ("Going back".to_owned(), "Went back".to_owned()),
-        "tabs" => ("Looking at tabs".to_owned(), "Looked at tabs".to_owned()),
-        "screenshot" => (
-            "Taking a screenshot".to_owned(),
-            "Took a screenshot".to_owned(),
-        ),
-        "upload" => {
-            let file = field("path")
-                .and_then(|path| {
-                    std::path::Path::new(&path)
-                        .file_name()
-                        .map(|name| name.to_string_lossy().into_owned())
-                })
-                .unwrap_or_else(|| "a file".to_owned());
-            (format!("Uploading {file}"), format!("Uploaded {file}"))
-        }
-        _ => return None,
-    };
-    Some(if done { did } else { doing })
 }
 
 /// A plugin's tool name with its separators as spaces: `add_ingredient`
@@ -695,55 +676,23 @@ mod tests {
     }
 
     #[test]
-    fn browser_steps_name_the_element_and_never_the_text() {
-        let typed = r#"{"ref":"e3","text":"hunter2"}"#;
-        assert_eq!(
-            browser_doing("noura__browser_type", typed, Some("Password")).unwrap(),
-            "Typing in \u{201c}Password\u{201d}"
-        );
-        let done = browser_done("noura__browser_type", typed, Some("Password")).unwrap();
-        assert_eq!(done, "Typed in \u{201c}Password\u{201d}");
-        assert!(!done.contains("hunter2"));
-        assert_eq!(
-            browser_done("noura__browser_click", r#"{"ref":"e2"}"#, Some("Subscribe")).unwrap(),
-            "Clicked \u{201c}Subscribe\u{201d}"
-        );
-        assert_eq!(
-            browser_done(
-                "noura__browser_open",
-                r#"{"url":"https://www.twilio.com/pricing"}"#,
-                None
-            )
-            .unwrap(),
-            "Opened twilio.com/pricing"
-        );
-        assert_eq!(browser_doing("noura__read", "{}", None), None);
-    }
-
-    #[test]
     fn steps_read_from_the_tool_and_its_arguments() {
         let fetch = r#"{"url":"https://www.twilio.com/pricing/?ref=x"}"#;
-        assert_eq!(
-            doing_("noura__web_fetch", fetch),
-            "Reading twilio.com/pricing"
-        );
-        assert_eq!(
-            done_("noura__web_fetch", fetch),
-            "Opened twilio.com/pricing"
-        );
+        assert_eq!(doing_("web_fetch", fetch), "Reading twilio.com/pricing");
+        assert_eq!(done_("web_fetch", fetch), "Opened twilio.com/pricing");
         let search = r#"{"query":"Italian\nnumbers"}"#;
-        assert_eq!(doing_("noura__web_search", search), "Searching the web");
+        assert_eq!(doing_("web_search", search), "Searching the web");
         assert_eq!(
-            done_("noura__web_search", search),
+            done_("web_search", search),
             "Searched the web for \u{201c}Italian numbers\u{201d}"
         );
         let read = r#"{"path":"Clients/Acme.md"}"#;
-        assert_eq!(doing_("noura__read", read), "Reading Clients/Acme.md");
-        assert_eq!(done_("noura__read", read), "Read Clients/Acme.md");
+        assert_eq!(doing_("read", read), "Reading Clients/Acme.md");
+        assert_eq!(done_("read", read), "Read Clients/Acme.md");
         let edit = r#"{"path":"Clients/Acme.md","edits":[]}"#;
-        assert_eq!(doing_("noura__edit", edit), "Editing Clients/Acme.md");
-        assert_eq!(done_("noura__edit", edit), "Edited Clients/Acme.md");
-        assert_eq!(doing("noura__plan", "{}"), None);
+        assert_eq!(doing_("edit", edit), "Editing Clients/Acme.md");
+        assert_eq!(done_("edit", edit), "Edited Clients/Acme.md");
+        assert_eq!(doing("bash_poll", "{}"), None);
         assert_eq!(doing_("tasks__create", "{}"), "Using Tasks: create");
         assert_eq!(done_("tasks__create", "not json"), "Used Tasks: create");
     }
@@ -751,7 +700,7 @@ mod tests {
     #[test]
     fn a_long_step_is_cut_to_one_short_line() {
         let long = format!(r#"{{"path":"{}"}}"#, "a/".repeat(100));
-        let words = doing_("noura__read", &long);
+        let words = doing_("read", &long);
         assert_eq!(words.chars().count(), "Reading ".len() + STEP_CHARS);
         assert!(words.ends_with('\u{2026}'));
     }
@@ -761,5 +710,27 @@ mod tests {
         assert_eq!(this_device(Platform::MacOs), "This Mac");
         assert_eq!(this_device(Platform::Windows), "This PC");
         assert_eq!(this_device(Platform::Linux), "This computer");
+        assert_eq!(this_device_in(Platform::MacOs, Lang::Fr), "Ce Mac");
+        assert_eq!(this_device_in(Platform::Windows, Lang::Es), "Este PC");
+        assert_eq!(
+            run_status_in(RunStatus::Running, false, Lang::Fr),
+            "En cours"
+        );
+        assert_eq!(
+            run_status_in(RunStatus::Waiting, false, Lang::Es),
+            "Esperando tu respuesta"
+        );
+        assert_eq!(
+            crate::grants::Pause::UnknownDevice.reason_in(Lang::En),
+            "An unrecognized device approved this."
+        );
+        assert_eq!(
+            crate::grants::Pause::UnknownDevice.reason_in(Lang::Fr),
+            "Un appareil non reconnu a approuvé ceci."
+        );
+        assert_eq!(
+            crate::grants::Pause::UnknownDevice.reason_in(Lang::Es),
+            "Un dispositivo no reconocido aprobó esto."
+        );
     }
 }

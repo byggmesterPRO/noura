@@ -55,15 +55,19 @@ pub mod commands;
 mod compact;
 mod complete;
 pub mod copy;
+pub(crate) mod docs;
 mod files;
 mod history;
 pub(crate) mod home;
 pub(crate) mod location;
+pub(crate) mod mcp;
 pub(crate) mod models;
 mod notes;
 pub(crate) mod notices;
 pub(crate) mod orbs;
+pub(crate) mod plugin_proposals;
 pub mod prompt;
+pub mod proposals;
 mod questions;
 pub(crate) mod run;
 pub(crate) mod run_view;
@@ -81,9 +85,10 @@ pub use home::{OrbsHome, RunRow};
 #[cfg(feature = "test-hooks")]
 pub use location::TestPlace;
 pub use location::{
-    Location as RunLocation, MoveFacts, MoveMenu, Place as RunPlace, StuckReason,
-    Unavailable as PlaceUnavailable,
+    ExecutorKind, ExecutorPresence, Location as RunLocation, MoveFacts, MoveMenu,
+    Place as RunPlace, StuckReason, Unavailable as PlaceUnavailable, executor_presence_rid,
 };
+pub use orbs::OrbTemplate;
 pub use plugin_host::{
     AiChangeKind as ChangeKindView, AiFileChange as FileChange, AiPlanItem as PlanItemView,
     AiPlanState as PlanState, AiRunAuthor as RunAuthor, AiRunMessage as RunMessage,
@@ -139,6 +144,29 @@ use crate::{
     AppError, System, Workspace,
     approvals::{self, ApprovalScope},
 };
+
+/// Whether this device runs Orbs locally or only controls them on a paired
+/// computer or runner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ExecutorRole {
+    /// Runs Orbs, schedules, triggers, and local shell/browser tools.
+    #[default]
+    Local,
+    /// Client-only device (such as iOS or Android): never runs local Orb
+    /// executors or triggers.
+    ClientOnly,
+}
+
+impl ExecutorRole {
+    /// This platform's default execution role.
+    pub fn platform_default() -> Self {
+        if cfg!(any(target_os = "ios", target_os = "android")) {
+            Self::ClientOnly
+        } else {
+            Self::Local
+        }
+    }
+}
 
 /// The title a chat has until its first message names it.
 pub const NEW_CHAT_TITLE: &str = "New chat";
@@ -384,6 +412,10 @@ struct Run {
     /// The sign-in or payment it waits for you to finish in its browser.
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     browser_wait: Option<browser::WaitState>,
+    /// Pre-compaction memory flush already ran for this run.
+    memory_flushed: bool,
+    /// Currently executing the pre-compaction memory flush (prevents recursion).
+    memory_flushing: bool,
     /// The machine state after its latest event, for fencing tests.
     #[cfg(feature = "test-hooks")]
     live_machine: Option<run::machine::RunState>,
@@ -438,6 +470,8 @@ impl Run {
             stopping: false,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             browser_wait: None,
+            memory_flushed: false,
+            memory_flushing: false,
             #[cfg(feature = "test-hooks")]
             live_machine: None,
         }
@@ -501,6 +535,10 @@ struct State {
     /// The runs that wait for you to sign in or pay in their browsers,
     /// oldest first.
     browser_waits: Vec<String>,
+    /// Staged self-extension proposals waiting for explicit approval.
+    proposals: Vec<proposals::SelfExtensionProposal>,
+    /// Staged plugin install proposals waiting for capability approval.
+    plugin_proposals: Vec<plugin_proposals::PluginProposal>,
 }
 
 pub(crate) struct Ai {
@@ -546,6 +584,16 @@ pub(crate) struct Ai {
     orb_checking: Mutex<()>,
     /// What the default Orb asks with, as this device keeps it.
     default_orb: Mutex<orbs::settings::Settings>,
+    /// OS keychain credential store used for approved Orb `env` bindings.
+    credentials: Arc<dyn local_core::CredentialStore>,
+    /// Device-local Code Mode MCP client manager.
+    mcp: Arc<mcp::McpManager>,
+    /// Weak self-handle so per-command loopback bridges can call approval/taint hooks.
+    weak: std::sync::OnceLock<std::sync::Weak<Self>>,
+    /// Materialized read-only bundled docs folder (`$NOURA_DOCS`).
+    docs_dir: Option<PathBuf>,
+    /// Plugin service for validating, installing, and hot-loading approved plugins.
+    plugins: Mutex<Option<crate::plugins::WeakPluginService>>,
     /// Who widened each Orb from this device without signing for it.
     orb_edits: orbs::edits::Edits,
     /// This device's signed grants for Orbs.
@@ -613,6 +661,8 @@ pub(crate) struct Ai {
     hooks: Mutex<run::driver::RunHooks>,
     /// Where Home's composer starts its next run, by stable place ID.
     composer_place: Mutex<String>,
+    /// Online desktop and runner executors heard via realtime presence.
+    executor_presence: Mutex<Vec<location::ExecutorPresence>>,
     /// Places other than this device and Noura Cloud: devices and runners
     /// from sync, or a test's.
     extra_places: Mutex<Vec<location::PlaceEntry>>,
@@ -630,8 +680,10 @@ pub(crate) struct Ai {
     suggestions_running: Mutex<HashSet<String>>,
     /// The day each workspace last wrote suggestions, by workspace ID.
     suggestions_last: Mutex<HashMap<String, String>>,
+    /// Whether this device executes Orbs locally or only acts as a client.
+    executor_role: Mutex<ExecutorRole>,
     /// The self-hosted runners paired with this account, by name, for the
-    /// AI plugin's page. A runner backend fills this.
+    /// Orbs plugin's page. A runner backend fills this.
     runners: Mutex<Vec<String>>,
 }
 
@@ -657,6 +709,7 @@ impl Drop for Ai {
                 let _ = thread.join();
             }
         }
+        self.mcp.shutdown();
     }
 }
 
@@ -689,8 +742,8 @@ impl Ai {
     ) -> Arc<Self> {
         let credentials = profile_keys.credentials();
         let web = web::Web::new(app_data, credentials.clone());
-        let store =
-            AiFoundation::open_with(app_data.join(PROVIDERS_FILE), credentials).map_err(|error| {
+        let store = AiFoundation::open_with(app_data.join(PROVIDERS_FILE), credentials.clone())
+            .map_err(|error| {
                 tracing::warn!(code = %error.code, "the AI settings can't be read");
                 AppError::new(
                     "ai_settings_unreadable",
@@ -699,6 +752,13 @@ impl Ai {
                 )
             });
         let device_secrets = profile_keys.secrets();
+        let docs_dir = match docs::materialize(app_data) {
+            Ok(dir) => Some(dir),
+            Err(error) => {
+                tracing::warn!(%error, "bundled docs didn't materialize");
+                None
+            }
+        };
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         let commands = commands::Commands::new(app_data, system.commands());
         let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -707,7 +767,12 @@ impl Ai {
             .enable_all()
             .build()
             .expect("the AI service's runtime starts");
-        Arc::new(Self {
+        let mcp = Arc::new(mcp::McpManager::open(
+            app_data,
+            credentials.clone(),
+            runtime.handle().clone(),
+        ));
+        let ai = Arc::new(Self {
             store,
             system,
             runtime,
@@ -728,6 +793,11 @@ impl Ai {
             orb_threads: Mutex::new(HashMap::new()),
             orb_checking: Mutex::new(()),
             default_orb: Mutex::new(orbs::settings::Settings::load(app_data)),
+            credentials,
+            mcp,
+            weak: std::sync::OnceLock::new(),
+            docs_dir,
+            plugins: Mutex::new(None),
             orb_edits: orbs::edits::Edits::load(app_data),
             grants: crate::grants::Grants::new(app_data, device_secrets),
             orb_review: Mutex::new(None),
@@ -761,6 +831,7 @@ impl Ai {
             #[cfg(feature = "test-hooks")]
             hooks: Mutex::new(run::driver::RunHooks::default()),
             composer_place: Mutex::new(copy::THIS_DEVICE.to_owned()),
+            executor_presence: Mutex::new(Vec::new()),
             extra_places: Mutex::new(Vec::new()),
             move_facts: Mutex::new(HashMap::new()),
             pending_moves: Mutex::new(HashMap::new()),
@@ -769,8 +840,26 @@ impl Ai {
             suggestions_auto: std::sync::atomic::AtomicBool::new(true),
             suggestions_running: Mutex::new(HashSet::new()),
             suggestions_last: Mutex::new(HashMap::new()),
+            executor_role: Mutex::new(ExecutorRole::platform_default()),
             runners: Mutex::new(Vec::new()),
-        })
+        });
+        let _ = ai.weak.set(Arc::downgrade(&ai));
+        ai
+    }
+
+    pub(crate) fn set_plugins(&self, plugins: crate::plugins::WeakPluginService) {
+        *lock(&self.plugins) = Some(plugins);
+    }
+
+    /// Whether this device executes Orbs locally or acts only as a client.
+    pub(crate) fn executor_role(&self) -> ExecutorRole {
+        *lock(&self.executor_role)
+    }
+
+    /// Change whether this device executes Orbs locally or acts only as a
+    /// client.
+    pub(crate) fn set_executor_role(&self, role: ExecutorRole) {
+        *lock(&self.executor_role) = role;
     }
 
     /// Whether this computer can sandbox commands: never on a phone,
@@ -944,6 +1033,7 @@ impl Ai {
             state.workspace = workspace;
             return;
         }
+        self.mcp.shutdown();
         let operations: Vec<String> = state
             .runs
             .values()
@@ -1230,6 +1320,229 @@ impl Ai {
         Ok(())
     }
 
+    /// Whether the default Orb, which runs plain chats, has Full access on
+    /// this device. Off by default.
+    pub(crate) fn default_orb_full_access(&self) -> bool {
+        lock(&self.default_orb).current().full_access()
+    }
+
+    /// Turn Full access on or off for the default Orb on this device.
+    pub(crate) fn set_default_orb_full_access(&self, on: bool) -> Result<(), AppError> {
+        let mut settings = lock(&self.default_orb);
+        let mut next = settings.current().clone();
+        next.set_full_access(on);
+        settings.save(next).map_err(|error| {
+            tracing::warn!(%error, "the AI chat full access setting wasn't saved");
+            AppError::new(
+                "ai_settings_unsaved",
+                "Noura couldn't save this setting. Try again.",
+            )
+        })?;
+        drop(settings);
+        self.changed();
+        Ok(())
+    }
+
+    fn weak_self(&self) -> std::sync::Weak<Self> {
+        self.weak.get().cloned().unwrap_or_default()
+    }
+
+    /// Enabled MCP server IDs permitted for `orb_id` (all enabled servers for plain Chat).
+    pub(super) fn allowed_mcp_ids(
+        &self,
+        engine: &local_core::WorkspaceEngine,
+        orb_id: Option<&str>,
+    ) -> Vec<String> {
+        let Some(orb_id) = orb_id else {
+            return self.mcp.allowed_ids(None);
+        };
+        match orbs::read(engine, orb_id) {
+            Ok(orb) => self.mcp.allowed_ids(Some(&orb)),
+            Err(_) => Vec::new(),
+        }
+    }
+
+    pub(crate) fn mcp_servers(&self) -> Vec<mcp::McpServerConfig> {
+        self.mcp.configs()
+    }
+
+    pub(crate) fn save_mcp_server(&self, config: mcp::McpServerConfig) -> Result<(), AppError> {
+        self.mcp
+            .save_config(config)
+            .map_err(|msg| AppError::new("mcp_config_invalid", msg))?;
+        self.changed();
+        Ok(())
+    }
+
+    pub(crate) fn remove_mcp_server(&self, id: &str) -> Result<(), AppError> {
+        self.mcp
+            .remove_config(id)
+            .map_err(|msg| AppError::new("mcp_config_invalid", msg))?;
+        self.changed();
+        Ok(())
+    }
+
+    pub(crate) fn set_mcp_secret(
+        &self,
+        server_id: &str,
+        key: &str,
+        value: &str,
+    ) -> Result<(), AppError> {
+        self.mcp
+            .set_secret(server_id, key, value)
+            .map_err(|msg| AppError::new("mcp_secret_failed", msg))
+    }
+
+    pub(crate) fn delete_mcp_secret(&self, server_id: &str, key: &str) -> Result<(), AppError> {
+        self.mcp
+            .delete_secret(server_id, key)
+            .map_err(|msg| AppError::new("mcp_secret_failed", msg))
+    }
+
+    pub(crate) fn mcp_secrets_configured(
+        &self,
+        server_id: &str,
+    ) -> Result<Vec<(String, bool)>, AppError> {
+        self.mcp
+            .secrets_configured(server_id)
+            .map_err(|msg| AppError::new("mcp_secret_failed", msg))
+    }
+
+    pub(super) fn should_ask_mcp(
+        &self,
+        engine: &local_core::WorkspaceEngine,
+        run: &str,
+        orb: Option<&workspace_format::orb::Orb>,
+    ) -> bool {
+        let policy = self.policy(run, engine);
+        if let Some(orb) = orb {
+            if orb.full_access {
+                return false;
+            }
+            orb.approval == workspace_format::orb::ApprovalMode::Ask || policy.context.tainted
+        } else {
+            if self.default_orb_full_access() {
+                return false;
+            }
+            self.asks_before_changes() || policy.context.tainted
+        }
+    }
+
+    /// Execute the non-bash Code Mode tools (`mcp_search`, `mcp_call`).
+    fn mcp_tool_call(
+        &self,
+        run: &str,
+        engine: &local_core::WorkspaceEngine,
+        orb_id: Option<&str>,
+        call: &AiToolCall,
+        arguments: &serde_json::Value,
+    ) -> tools::Settled {
+        let orb = orb_id.and_then(|id| orbs::read(engine, id).ok());
+        if orb_id.is_some() && orb.is_none() {
+            return tools::Settled::Failed {
+                code: tools::TOOL_FAILED,
+                message: "The Orb's file can't be read.".to_owned(),
+            };
+        }
+        let allowed = self.mcp.allowed_ids(orb.as_ref());
+        if allowed.is_empty() {
+            return tools::Settled::Refused {
+                code: "server_not_allowed".to_owned(),
+                message: "No MCP servers are allowed for this run.".to_owned(),
+                details: serde_json::json!({}),
+            };
+        }
+        match call.name.as_str() {
+            mcp::SEARCH_TOOL => {
+                let server = arguments.get("server").and_then(serde_json::Value::as_str);
+                let describe = arguments
+                    .get("describe")
+                    .and_then(serde_json::Value::as_str);
+                let outcome = if let (Some(server), Some(tool)) = (server, describe) {
+                    self.runtime
+                        .block_on(self.mcp.describe(&allowed, server, tool))
+                } else {
+                    let query = arguments
+                        .get("query")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or_default();
+                    self.runtime
+                        .block_on(self.mcp.search(&allowed, query, server))
+                        .map(|list| serde_json::json!({ "tools": list }))
+                };
+                match outcome {
+                    Ok(value) => tools::Settled::Answered(value.to_string()),
+                    Err((403, msg)) => tools::Settled::Refused {
+                        code: "server_not_allowed".to_owned(),
+                        message: msg,
+                        details: serde_json::json!({}),
+                    },
+                    Err((_, msg)) => tools::Settled::Failed {
+                        code: tools::TOOL_FAILED,
+                        message: msg,
+                    },
+                }
+            }
+            mcp::CALL_TOOL => {
+                let server = arguments
+                    .get("server")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default();
+                let tool = arguments
+                    .get("tool")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default();
+                let args = arguments
+                    .get("arguments")
+                    .cloned()
+                    .unwrap_or_else(|| serde_json::json!({}));
+                if let Err((code, msg)) = self.mcp.check_allowed(&allowed, server, tool) {
+                    return tools::Settled::Refused {
+                        code: if code == 403 {
+                            "tool_not_allowed"
+                        } else {
+                            "server_not_found"
+                        }
+                        .to_owned(),
+                        message: msg,
+                        details: serde_json::json!({}),
+                    };
+                }
+                match self
+                    .runtime
+                    .block_on(self.mcp.call(&allowed, server, tool, args))
+                {
+                    Ok(value) => {
+                        let step = engine
+                            .read_object(run)
+                            .ok()
+                            .and_then(|obj| workspace_format::orb::read_orb_run(&obj).ok())
+                            .map(|rec| rec.step)
+                            .unwrap_or(0);
+                        let _ = self.note_untrusted(
+                            run,
+                            engine,
+                            workspace_format::orb::UntrustedEntry {
+                                step,
+                                label: "mcp".to_owned(),
+                                source: format!("{server}/{tool}"),
+                            },
+                        );
+                        tools::Settled::Answered(value.to_string())
+                    }
+                    Err((_, msg)) => tools::Settled::Failed {
+                        code: tools::TOOL_FAILED,
+                        message: msg,
+                    },
+                }
+            }
+            _ => tools::Settled::Failed {
+                code: tools::TOOL_NOT_FOUND,
+                message: "Unknown MCP tool.".to_owned(),
+            },
+        }
+    }
+
     /// Whether the default Orb, which runs plain chats, asks before each
     /// change it could undo (ADR 0009's `ask`). Off by default.
     pub(crate) fn asks_before_changes(&self) -> bool {
@@ -1369,6 +1682,9 @@ impl Ai {
         for run in &state.browser_waits {
             run.hash(&mut hasher);
         }
+        for proposal in &state.proposals {
+            proposal.id.hash(&mut hasher);
+        }
         #[cfg(all(
             feature = "test-hooks",
             not(any(target_os = "ios", target_os = "android"))
@@ -1383,14 +1699,132 @@ impl Ai {
     }
 
     pub(crate) fn waiting_prompts(&self) -> Vec<AiToolPrompt> {
-        let state = lock(&self.state);
-        let mut prompts: Vec<AiToolPrompt> = state
-            .approvals
-            .iter()
-            .filter_map(|id| prompt_of(state.runs.get(id)?))
-            .collect();
+        let mut prompts: Vec<AiToolPrompt> = {
+            let state = lock(&self.state);
+            state
+                .approvals
+                .iter()
+                .filter_map(|id| prompt_of(state.runs.get(id)?))
+                .collect()
+        };
+        if let Ok(engine) = self.engine() {
+            let known: std::collections::HashSet<(String, String)> = prompts
+                .iter()
+                .map(|prompt| (prompt.run.clone(), prompt.call.clone()))
+                .collect();
+            for pending in self.grants.pending_asks(&engine) {
+                if known.contains(&(pending.run_id.clone(), pending.call_id.clone())) {
+                    continue;
+                }
+                let record = engine
+                    .read_object(&pending.run_id)
+                    .ok()
+                    .and_then(|object| workspace_format::orb::read_orb_run(&object).ok());
+                if record.as_ref().is_some_and(|record| {
+                    !matches!(
+                        record.status,
+                        workspace_format::orb::RunStatus::Running
+                            | workspace_format::orb::RunStatus::Queued
+                    )
+                }) {
+                    continue;
+                }
+                let Some(prompt) = self.prompt_from_pending(&engine, &pending, record.as_ref())
+                else {
+                    continue;
+                };
+                prompts.push(prompt);
+            }
+        }
         prompts.sort_by_key(|prompt| std::cmp::Reverse(prompt.since));
         prompts
+    }
+
+    fn prompt_from_pending(
+        &self,
+        engine: &WorkspaceEngine,
+        pending: &workspace_format::grants::PendingCallAsk,
+        record: Option<&workspace_format::orb::OrbRun>,
+    ) -> Option<AiToolPrompt> {
+        let arguments = pending.arguments_digest()?;
+        let orb = orbs::read(engine, &pending.orb_id).ok();
+        let orb_title = orb.as_ref().map_or_else(
+            || orbs::DEFAULT_ORB_TITLE.to_owned(),
+            |orb| orb.title.clone(),
+        );
+        let chat = record
+            .map(|record| record.chat_id.clone())
+            .unwrap_or_default();
+        let run_title = record
+            .and_then(|record| record.title.clone())
+            .unwrap_or_else(|| orb_title.clone());
+        let (plugin_id, tool_name) =
+            tools::split(&pending.tool).unwrap_or(("noura", pending.tool.as_str()));
+        let scopes: Vec<ApprovalScope> = pending
+            .scopes
+            .iter()
+            .filter_map(|scope| match scope.as_str() {
+                "once" => Some(ApprovalScope::Once),
+                "run" => Some(ApprovalScope::Run),
+                "hour" => Some(ApprovalScope::Hour),
+                "today" => Some(ApprovalScope::Today),
+                "always" => Some(ApprovalScope::Always),
+                _ => None,
+            })
+            .collect();
+        let since = pending
+            .since
+            .parse::<jiff::Timestamp>()
+            .unwrap_or_else(|_| self.system.now());
+        Some(AiToolPrompt {
+            run: pending.run_id.clone(),
+            chat,
+            call: pending.call_id.clone(),
+            title: pending.heading.clone(),
+            heading: pending.heading.clone(),
+            orb: orb_title.clone(),
+            run_title,
+            tool: tool_name.to_owned(),
+            plugin_id: plugin_id.to_owned(),
+            plugin_name: self.plugin_display_name(plugin_id),
+            fields: Vec::new(),
+            input: String::new(),
+            scopes: if scopes.is_empty() {
+                vec![ApprovalScope::Once]
+            } else {
+                scopes
+            },
+            since,
+            asked: approvals::Asked {
+                orb: pending.orb_id.clone(),
+                run: pending.run_id.clone(),
+                call: pending.call_id.clone(),
+                tool: pending.tool.clone(),
+                target: pending.target.clone(),
+                arguments,
+            },
+            avatar: match &orb {
+                Some(orb) => tools::orb_avatar(
+                    &orb.id,
+                    &orb.title,
+                    orb.avatar.as_deref(),
+                    orb.color.as_deref(),
+                ),
+                None => tools::orb_avatar(
+                    workspace_format::orb::DEFAULT_ORB_ID,
+                    orbs::DEFAULT_ORB_TITLE,
+                    None,
+                    None,
+                ),
+            },
+            details: pending
+                .details
+                .iter()
+                .cloned()
+                .map(crate::AiToolDetail::Sentence)
+                .collect(),
+            always: None,
+        })
     }
 
     /// Answer the prompt about the call `call` of the run `run`: run it
@@ -1429,14 +1863,69 @@ impl Ai {
         }
         let ask = {
             let state = lock(&self.state);
-            let Some(found) = state.runs.get(run) else {
+            match state.runs.get(run) {
+                Some(found) if found.asking.as_deref() == Some(call) => {
+                    found.asks.get(call).cloned()
+                }
+                Some(_) => return Ok(()),
+                None => None,
+            }
+        };
+        if ask.is_none() {
+            // Remote approval prompt: sign either an allow record or a
+            // durable `scope: denied` record under `.noura/approvals/`.
+            let engine = self
+                .engine()
+                .map_err(|_| AppError::new("approval_unsaved", "Open the workspace again."))?;
+            let Some(pending) = self
+                .grants
+                .pending_asks(&engine)
+                .into_iter()
+                .find(|pending| pending.run_id == run && pending.call_id == call)
+            else {
                 return Ok(());
             };
-            if found.asking.as_deref() != Some(call) {
-                return Ok(());
-            }
-            found.asks.get(call).cloned()
-        };
+            let Some(arguments) = pending.arguments_digest() else {
+                return Err(AppError::new(
+                    "approval_unsaved",
+                    "The pending approval is malformed.",
+                ));
+            };
+            let record_scope = match scope {
+                Some(ApprovalScope::Once) => workspace_format::grants::Scope::Once,
+                Some(ApprovalScope::Run) => workspace_format::grants::Scope::Run,
+                Some(ApprovalScope::Hour | ApprovalScope::Today) => {
+                    let zone = self.system.time_zone();
+                    let chosen = scope.expect("matched Some");
+                    match approvals::until(chosen, self.system.now(), &zone) {
+                        Some(end) => workspace_format::grants::Scope::Until(end),
+                        None => workspace_format::grants::Scope::Once,
+                    }
+                }
+                Some(ApprovalScope::Always) => {
+                    return Err(AppError::new(
+                        "approval_unsaved",
+                        "Approve Always on the computer running this Orb.",
+                    ));
+                }
+                None => workspace_format::grants::Scope::Denied,
+            };
+            let subject = workspace_format::grants::Subject::Call {
+                orb: pending.orb_id,
+                run: pending.run_id,
+                call: pending.call_id,
+                tool: pending.tool,
+                target: pending.target,
+                arguments,
+            };
+            let kept = self
+                .grants
+                .sign_call_approval(&engine, subject, record_scope)
+                .map_err(|error| AppError::new("approval_unsaved", error.0));
+            self.changed();
+            self.redraw_run(run);
+            return kept;
+        }
         let mut kept = Ok(());
         if let (Some(scope), Some(ask)) = (scope, &ask) {
             kept = self.keep_approval(ask, scope);
@@ -1444,6 +1933,9 @@ impl Ai {
                 tracing::warn!(code = %error.code, "an approval wasn't kept");
             }
             self.note_approved(run, &ask.reason);
+        }
+        if let Ok(engine) = self.engine() {
+            self.clear_pending_ask(&engine, run, call);
         }
         if self.answered(run, call) {
             let mut state = lock(&self.state);
@@ -2107,33 +2599,79 @@ impl Ai {
     }
 
     /// Stop the run `id`: its stream ends, and the calls that haven't run
-    /// count as denied.
-    fn stop(&self, id: &str) -> Result<(), ServiceError> {
-        let operation = {
+    /// count as denied. For a run executing on another device, writes
+    /// `stop_requested: true` on the canonical run record (or cancels a
+    /// queued run directly).
+    pub(crate) fn stop(&self, id: &str) -> Result<(), ServiceError> {
+        let local = {
             let mut state = lock(&self.state);
-            let run = state
-                .runs
-                .get_mut(id)
-                .ok_or_else(|| ServiceError::NotFound(id.to_owned()))?;
-            if !run.live() {
-                return Ok(());
+            match state.runs.get_mut(id) {
+                Some(run) => {
+                    if !run.live() {
+                        return Ok(());
+                    }
+                    if run.operation.is_none() {
+                        // A stream that hasn't started yet stops as it does.
+                        run.stop_requested = true;
+                    }
+                    run.stopping = true;
+                    run.asking = None;
+                    run.tell(run::machine::Event::Stop);
+                    let operation = run.operation.clone();
+                    state.approvals.retain(|waiting| waiting != id);
+                    Some(operation)
+                }
+                None => None,
             }
-            if run.operation.is_none() {
-                // A stream that hasn't started yet stops as it does.
-                run.stop_requested = true;
-            }
-            run.stopping = true;
-            run.asking = None;
-            run.tell(run::machine::Event::Stop);
-            let operation = run.operation.clone();
-            state.approvals.retain(|waiting| waiting != id);
-            operation
         };
-        if let Some(operation) = operation {
-            self.store()
-                .map_err(|error| ServiceError::Failed(error.message))?
-                .cancel_stream(&operation)
+        if let Some(operation) = local {
+            if let Some(operation) = operation {
+                self.store()
+                    .map_err(|error| ServiceError::Failed(error.message))?
+                    .cancel_stream(&operation)
+                    .map_err(service_error)?;
+            }
+            self.changed();
+            return Ok(());
+        }
+        let engine = self.engine()?;
+        let record = engine
+            .read_object(id)
+            .ok()
+            .and_then(|object| workspace_format::orb::read_orb_run(&object).ok())
+            .ok_or_else(|| ServiceError::NotFound(id.to_owned()))?;
+        match record.status {
+            workspace_format::orb::RunStatus::Queued => {
+                let finished = self.system.now().to_string();
+                orbs::update_record(
+                    &engine,
+                    id,
+                    Some(&record.relative_path),
+                    &[
+                        (
+                            "status",
+                            serde_json::Value::String(
+                                workspace_format::orb::RunStatus::Cancelled
+                                    .as_str()
+                                    .to_owned(),
+                            ),
+                        ),
+                        ("stop_requested", serde_json::Value::Bool(false)),
+                        ("finished", serde_json::Value::String(finished)),
+                    ],
+                )
                 .map_err(service_error)?;
+            }
+            workspace_format::orb::RunStatus::Running => {
+                orbs::update_record(
+                    &engine,
+                    id,
+                    Some(&record.relative_path),
+                    &[("stop_requested", serde_json::Value::Bool(true))],
+                )
+                .map_err(service_error)?;
+            }
+            _ => return Ok(()),
         }
         self.changed();
         Ok(())
@@ -2277,16 +2815,11 @@ impl Ai {
             .map_err(|error| chat_write_error(error, id))
     }
 
-    /// The tools of the plugins running in the open workspace, then
-    /// Noura's note tools, as the model sees them.
+    /// Noura's core tools for plain chats: `read` (plus `list` and `search`
+    /// on mobile), `write`, `edit`, and `ask`. Plugin tools are not injected.
     fn workspace_tools(&self) -> Result<Vec<AiToolDefinition>, ServiceError> {
         self.engine()?;
-        let offered = self
-            .toolbox()
-            .map(|toolbox| toolbox.tools())
-            .unwrap_or_default();
-        let mut tools = tools::definitions(&offered);
-        tools.extend(notes::definitions());
+        let mut tools = notes::definitions();
         tools.extend(files::definitions());
         Ok(tools)
     }

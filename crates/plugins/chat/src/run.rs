@@ -1,0 +1,306 @@
+//! The run view for a plain chat run: run bar with location chip and
+//! Stop/Continue, step thread, composer, and the run panel with Browser,
+//! Plan, Files with Undo run, and Sources.
+
+use plugin_sdk::{
+    ActivityState, Event, MessageAuthor, Node, Value, View,
+    ai::{self, RunAuthor, StepState, ThreadItem},
+    locale::{self, Lang},
+    navigation::{self, Placement},
+};
+
+use crate::{State, page, reason};
+
+const THREAD: &str = "run-thread";
+const COMPOSER: &str = "run-composer";
+const STOP: &str = "run-stop";
+const CONTINUE: &str = "run-continue";
+const UNDO: &str = "run-undo";
+const PLAN_LIST: &str = "run-plan-list";
+const FILES_LIST: &str = "run-files-list";
+const SOURCES_LIST: &str = "run-sources-list";
+const PANEL: &str = "run-panel";
+
+pub(crate) fn render(state: &mut State, run: &str) -> Vec<Node> {
+    let mut view = View::panel("chat", Some("Chat"));
+    let shown = match ai::read_run_view(run) {
+        Ok(shown) => shown,
+        Err(error) => {
+            view.text(View::ROOT, "run-problem", &reason(&error));
+            return view.into_nodes();
+        }
+    };
+    state.chat = Some(shown.row.thread.clone());
+    state.new_chat = false;
+    view.pill(View::ROOT, page::PILL, "Chat", None, true);
+    view.text(View::ROOT, "run-title", &shown.row.title);
+    view.text(View::ROOT, "run-status", &shown.row.status_label);
+    view.run_location(View::ROOT, "run-location", run);
+    let lang = locale::lang();
+    if shown.can_stop {
+        view.button(View::ROOT, STOP, lang.pick("Stop", "Arrêter", "Detener"));
+    }
+    if shown.can_continue {
+        view.button(
+            View::ROOT,
+            CONTINUE,
+            lang.pick("Continue", "Continuer", "Continuar"),
+        );
+    }
+    if let Some(notice) = &state.notice {
+        view.text(View::ROOT, "run-notice", notice);
+    }
+    let talk = view.conversation(View::ROOT, THREAD, "Chat");
+    for (index, item) in shown.thread.iter().enumerate() {
+        match item {
+            ThreadItem::Message(message) => {
+                let author = match message.author {
+                    RunAuthor::You => MessageAuthor::You,
+                    RunAuthor::Orb => MessageAuthor::Other,
+                };
+                let label = if matches!(message.author, RunAuthor::You) {
+                    lang.pick("You", "Vous", "Tú")
+                } else {
+                    "Noura"
+                };
+                let node = view.message(talk, &message.id, author, label, &message.text);
+                if let Some(detail) = &message.detail {
+                    view.note(node, detail);
+                }
+                if let Some(warning) = &message.warning {
+                    view.warn(node, warning);
+                }
+            }
+            ThreadItem::Step(step) => {
+                let state_word = match step.state {
+                    StepState::Waiting => ActivityState::Waiting,
+                    StepState::Running => ActivityState::Running,
+                    StepState::Done => ActivityState::Done,
+                    StepState::Failed => ActivityState::Failed,
+                    StepState::Denied => ActivityState::Denied,
+                    StepState::Stopped => ActivityState::Stopped,
+                };
+                let row = view.activity(talk, &step.id, &step.words, state_word);
+                if let Some(note) = &step.note {
+                    view.text(row, &format!("{}-note", step.id), note);
+                }
+                if !step.input.is_empty() {
+                    view.markdown(row, &format!("{}-input", step.id), &code(&step.input));
+                }
+                if let Some(output) = &step.output {
+                    view.markdown(row, &format!("{}-output", step.id), &code(output));
+                }
+            }
+            ThreadItem::Line(line) => {
+                view.text(talk, &format!("run-line-{index}"), line);
+            }
+            ThreadItem::RunCard(_) => {}
+        }
+    }
+    view.composer(
+        talk,
+        COMPOSER,
+        lang.pick(
+            "Ask anything",
+            "Posez votre question",
+            "Pregunta lo que quieras",
+        ),
+        &state.draft,
+        lang.pick("Send", "Envoyer", "Enviar"),
+    );
+    run_panel(&mut view, run, &shown);
+    view.into_nodes()
+}
+
+fn run_panel(view: &mut View, run: &str, shown: &ai::RunView) {
+    let lang = locale::lang();
+    let panel = view.side_panel(PANEL, lang.pick("Run", "Exécution", "Ejecución"), 400);
+    if shown.has_browser {
+        view.browser_pane(panel, "run-browser", run);
+    }
+    if !shown.plan.is_empty() {
+        let plan_label = lang.pick("Plan", "Plan", "Plan");
+        view.section_heading(panel, "run-plan-heading", plan_label, None);
+        let done = shown
+            .plan
+            .iter()
+            .filter(|item| matches!(item.state, ai::PlanState::Done))
+            .count();
+        let count_text = match lang {
+            Lang::En => format!("{done} of {}", shown.plan.len()),
+            Lang::Fr => format!("{done} sur {}", shown.plan.len()),
+            Lang::Es => format!("{done} de {}", shown.plan.len()),
+        };
+        view.text(panel, "run-plan-count", &count_text);
+        let list = view.list(panel, PLAN_LIST, plan_label);
+        for (index, item) in shown.plan.iter().enumerate() {
+            let checked = matches!(item.state, ai::PlanState::Done);
+            view.checkbox_item(list, &format!("plan-{index}"), &item.text, None, checked);
+        }
+    }
+    let show_files = !shown.files.is_empty() || shown.can_undo || shown.undone;
+    if show_files {
+        let files_label = lang.pick("Files", "Fichiers", "Archivos");
+        view.section_heading(panel, "run-files-heading", files_label, None);
+        if shown.can_undo {
+            view.button(
+                panel,
+                UNDO,
+                lang.pick("Undo run", "Annuler l'exécution", "Deshacer ejecución"),
+            );
+        } else if shown.undone {
+            view.text(
+                panel,
+                "run-undone",
+                lang.pick("Undone", "Annulé", "Deshecho"),
+            );
+        }
+        if shown.undone && !shown.kept.is_empty() {
+            let kept = match lang {
+                Lang::En => {
+                    let (files, pronoun) = match shown.kept.as_slice() {
+                        [one] => (one.clone(), "it"),
+                        [rest @ .., last] => (format!("{} and {last}", rest.join(", ")), "they"),
+                        [] => return,
+                    };
+                    format!("Kept {files}: {pronoun} changed after the run.")
+                }
+                Lang::Fr => {
+                    let (files, note) = match shown.kept.as_slice() {
+                        [one] => (one.clone(), "il a été modifié après l'exécution"),
+                        [rest @ .., last] => (
+                            format!("{} et {last}", rest.join(", ")),
+                            "ils ont été modifiés après l'exécution",
+                        ),
+                        [] => return,
+                    };
+                    format!("Conservé : {files} ({note}).")
+                }
+                Lang::Es => {
+                    let (files, note) = match shown.kept.as_slice() {
+                        [one] => (one.clone(), "cambió después de la ejecución"),
+                        [rest @ .., last] => (
+                            format!("{} y {last}", rest.join(", ")),
+                            "cambiaron después de la ejecución",
+                        ),
+                        [] => return,
+                    };
+                    format!("Conservado: {files} ({note}).")
+                }
+            };
+            view.text(panel, "run-kept", &kept);
+        }
+        let list = view.list(panel, FILES_LIST, files_label);
+        view.open_on_click(list);
+        for (index, file) in shown.files.iter().enumerate() {
+            let kind = match file.kind {
+                ai::ChangeKind::New => lang.pick("New", "Nouveau", "Nuevo"),
+                ai::ChangeKind::Edited => lang.pick("Edited", "Modifié", "Editado"),
+                ai::ChangeKind::Deleted => lang.pick("Deleted", "Supprimé", "Eliminado"),
+            };
+            view.item(list, &format!("file-{index}"), &file.path, Some(kind));
+        }
+    }
+    if !shown.sources.is_empty() {
+        let sources_label = lang.pick("Sources", "Sources", "Fuentes");
+        view.section_heading(panel, "run-sources-heading", sources_label, None);
+        let list = view.list(panel, SOURCES_LIST, sources_label);
+        view.open_on_click(list);
+        for (index, source) in shown.sources.iter().enumerate() {
+            view.item(
+                list,
+                &format!("source-{index}"),
+                &source.title,
+                Some(&source.host),
+            );
+        }
+    }
+}
+
+fn code(text: &str) -> String {
+    format!("```json\n{text}\n```")
+}
+
+pub(crate) fn handle(state: &mut State, event: Event) {
+    match event {
+        Event::Pressed(node) if node == page::PILL => {
+            state.run = None;
+            state.panel = true;
+            state.notice = None;
+            state.panel_notice = None;
+        }
+        Event::Pressed(node) if node == STOP => {
+            if let Some(run) = state.run.clone()
+                && let Err(error) = ai::stop(&run)
+            {
+                state.notice = Some(reason(&error));
+            }
+        }
+        Event::Pressed(node) if node == CONTINUE => {
+            state.notice = None;
+            page::go_on(state);
+        }
+        Event::Pressed(node) if node == UNDO => {
+            if let Some(run) = state.run.clone() {
+                state.notice = ai::undo_run(&run).err().map(|error| reason(&error));
+            }
+        }
+        Event::Checked(check) if check.node == PLAN_LIST => {
+            if let Some(run) = state.run.clone()
+                && let Ok(shown) = ai::read_run_view(&run)
+                && let Some(path) = shown.plan_path
+                && let Err(error) = navigation::open_path(&path, Placement::Preview)
+            {
+                state.notice = Some(reason(&error));
+            }
+        }
+        Event::Activated(target) if target.node == FILES_LIST => {
+            if let Some(run) = state.run.clone()
+                && let Ok(shown) = ai::read_run_view(&run)
+                && let Some(index) = target
+                    .item
+                    .strip_prefix("file-")
+                    .and_then(|index| index.parse::<usize>().ok())
+                && let Some(file) = shown.files.get(index)
+                && let Err(error) = navigation::open_path(&file.path, Placement::Preview)
+            {
+                state.notice = Some(reason(&error));
+            }
+        }
+        Event::Activated(target) if target.node == SOURCES_LIST => {
+            if let Some(run) = state.run.clone()
+                && let Ok(shown) = ai::read_run_view(&run)
+                && let Some(index) = target
+                    .item
+                    .strip_prefix("source-")
+                    .and_then(|index| index.parse::<usize>().ok())
+                && let Some(source) = shown.sources.get(index)
+                && let Err(error) = navigation::open_url(&source.url)
+            {
+                state.notice = Some(reason(&error));
+            }
+        }
+        Event::Submitted(submission) if submission.node == COMPOSER => {
+            let message = submission
+                .fields
+                .into_iter()
+                .find(|field| field.node == COMPOSER)
+                .and_then(|field| match field.value {
+                    Value::Multiline(text) => Some(text),
+                    _ => None,
+                })
+                .unwrap_or_default();
+            if !message.trim().is_empty() {
+                page::send(state, message);
+                if let Some(chat) = &state.chat
+                    && let Some(run) = state.runs.get(chat).cloned()
+                {
+                    state.run = Some(run);
+                }
+            }
+        }
+        other => {
+            crate::sidebar::handle(state, &other);
+        }
+    }
+}

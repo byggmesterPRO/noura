@@ -21,8 +21,8 @@ use app_core::{
 use egui::accesskit::Role;
 use egui_kittest::kittest::{By, NodeT, Queryable};
 use support::orbs::{
-    self, BOX, DEFAULT_ORB, Setup, app, call, opened, record, results, say, scripted,
-    send_to_default_orb, texts, this_device,
+    self, CHAT_BOX, DEFAULT_ORB, Setup, app, call, opened, record, results, say, scripted,
+    send_in_chat, texts, this_device,
 };
 use support::{settle, wait_until};
 
@@ -114,17 +114,18 @@ fn start_and_open_run(harness: &mut support::kit::Ui, message: &str) {
             .into_iter()
             .filter_map(|item| item.run.map(|run| run.run)),
     );
-    if harness.query_by_role_and_label(Role::Form, BOX).is_none() {
-        harness
-            .get_by_role_and_label(Role::ListBox, "Orbs")
-            .get_by_role_and_label(Role::ListBoxOption, "Noura")
-            .click();
-        settle(harness);
+    if harness
+        .query_by_role_and_label(Role::Form, CHAT_BOX)
+        .is_none()
+    {
+        support::kit::open_page(harness, "Chat");
         wait_until(harness, |harness| {
-            harness.query_by_role_and_label(Role::Form, BOX).is_some()
+            harness
+                .query_by_role_and_label(Role::Form, CHAT_BOX)
+                .is_some()
         });
     }
-    send_to_default_orb(harness, message);
+    send_in_chat(harness, message);
     let mut found: Option<RunRef> = None;
     wait_until(harness, |harness| {
         found = harness
@@ -206,7 +207,7 @@ fn the_run_bar_follows_the_status() {
     let gate = {
         let released = released.clone();
         Arc::new(move |tool: &str| {
-            if tool == "noura__search_notes" {
+            if tool == "read" {
                 while !released.load(Ordering::SeqCst) {
                     std::thread::sleep(std::time::Duration::from_millis(5));
                 }
@@ -218,14 +219,8 @@ fn the_run_bar_follows_the_status() {
     app(harness).set_ai_client(scripted(|request| {
         let asked = last_user(request);
         match asked.as_str() {
-            "Hold the run" => call(
-                "noura__search_notes",
-                serde_json::json!({ "query": "launch" }),
-            ),
-            "Ask me first" => call(
-                "noura__ask",
-                serde_json::json!({ "question": "Which bed?" }),
-            ),
+            "Hold the run" => call("read", serde_json::json!({ "path": "Notes/Launch.md" })),
+            "Ask me first" => call("ask", serde_json::json!({ "question": "Which bed?" })),
             _ => say("All done."),
         }
     }));
@@ -302,7 +297,7 @@ fn undo_lives_in_files() {
     app(harness).set_ai_client(scripted(|request| {
         if results(request) == 0 {
             call(
-                "noura__write",
+                "write",
                 serde_json::json!({
                     "path": "Notes/Plan.md",
                     "content": "# Plan\n\nPlant beans.\n"
@@ -355,16 +350,13 @@ fn finished_runs_become_cards() {
     app(harness).set_ai_asks_before_changes(false).unwrap();
     app(harness).set_ai_client(scripted(|request| match results(request) {
         0 => call(
-            "noura__write",
+            "write",
             serde_json::json!({
                 "path": "Notes/Followup.md",
                 "content": "# Follow-up\n\nSend the deck.\n"
             }),
         ),
-        1 => call(
-            "noura__web_search",
-            serde_json::json!({ "query": "tomato care" }),
-        ),
+        1 => call("web_search", serde_json::json!({ "query": "tomato care" })),
         _ => say("Sent the follow-up."),
     }));
     settle(harness);
@@ -393,7 +385,7 @@ fn finished_runs_become_cards() {
     assert!(description.contains("1 source"), "{description}");
     // The card's detail shows how long the run took.
     let frame = harness.state().app().plugin_frame();
-    let view = frame.page("plugin:ai:ai").unwrap().as_ref().unwrap();
+    let view = frame.page("plugin:orbs:orbs").unwrap().as_ref().unwrap();
     fn find<'a>(node: &'a ViewNode, title: &str) -> Option<&'a ViewNode> {
         if let ViewKind::LinkRow { title: shown, .. } = &node.kind
             && shown == title
@@ -441,11 +433,11 @@ fn panel_switches() {
     settle(harness);
     start_and_open_run(harness, "Plan the week");
     wait_until(harness, |harness| has_text(harness, "Done"));
-    // The run panel takes the Orb panel's place.
+    // The run panel takes the chat panel's place.
     harness.get_by_role_and_label(Role::Complementary, "Run");
     assert!(
         harness
-            .query_by_role_and_label(Role::Complementary, "Noura")
+            .query_by_role_and_label(Role::Complementary, "Plan the week")
             .is_none()
     );
     // Parts with nothing to show hide, heading included.
@@ -457,12 +449,12 @@ fn panel_switches() {
             "{heading} hides when empty"
         );
     }
-    // The pill brings the Orb panel back.
-    harness.get_by_role_and_label(Role::Button, "Noura").click();
+    // The pill brings the chat panel back.
+    harness.get_by_role_and_label(Role::Button, "Chat").click();
     settle(harness);
     wait_until(harness, |harness| {
         harness
-            .query_by_role_and_label(Role::Complementary, "Noura")
+            .query_by_role_and_label(Role::Complementary, "Plan the week")
             .is_some()
     });
     assert!(

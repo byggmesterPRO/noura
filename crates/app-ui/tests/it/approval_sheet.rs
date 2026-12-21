@@ -30,19 +30,19 @@ use egui::{Key, accesskit::Role};
 use egui_kittest::kittest::{By, NodeT, Queryable};
 use support::{
     FakePicker, FakeSystem, create_workspace, harness_with,
-    kit::{Ui, focused, open_orb},
-    plugins::{self, AI, TASKS},
+    kit::{Ui, focused},
+    plugins::{self, CHAT, ORBS, TASKS},
     press, set_up_provider, settle, wait_until,
 };
 
-/// The default Orb's message box.
-const MESSAGE: &str = "Message Noura";
+/// The chat message box.
+const MESSAGE: &str = "Ask anything";
 
 /// What you ask the default Orb in each test.
-const ASKED: &str = "Add a task to water the tomatoes";
+const ASKED: &str = "Add a note to water the tomatoes";
 
-/// The sheet before Tasks' create.
-const CREATE: &str = "Create a task";
+/// The sheet before writing the note.
+const CREATE: &str = "Change Notes/Water the tomatoes.md";
 
 /// The part of Allow that opens its menu.
 const MORE: &str = "More ways to allow";
@@ -169,7 +169,7 @@ fn chat(
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     }
-    plugins::install_shipped(app_data.path(), parent.path(), &[TASKS, AI], true)?;
+    plugins::install_shipped(app_data.path(), parent.path(), &[TASKS, CHAT, ORBS], true)?;
     set_up_provider(app_data.path());
     let system = FakeSystem::new(Platform::current());
     system.set_now(NOW);
@@ -201,7 +201,7 @@ fn chat(
 
 /// Send `text` to the default Orb from its page.
 fn send(harness: &mut Ui, text: &str) {
-    open_orb(harness, "Noura");
+    support::kit::open_page(harness, "Chat");
     wait_until(harness, |harness| {
         harness
             .query_by_role_and_label(Role::Form, MESSAGE)
@@ -224,13 +224,16 @@ fn send(harness: &mut Ui, text: &str) {
     settle(harness);
 }
 
-/// The default Orb asked to create the task Water the tomatoes.
+/// The default Orb asked to write the note Water the tomatoes.
 fn asking_to_create() -> Option<Sheet> {
     let mut sheet = chat(
         &[],
         vec![(
-            "tasks__create",
-            serde_json::json!({ "title": "Water the tomatoes" }),
+            "write",
+            serde_json::json!({
+                "path": "Notes/Water the tomatoes.md",
+                "content": "Water the tomatoes.\n",
+            }),
         )],
         |harness| send(harness, ASKED),
     )?;
@@ -322,22 +325,10 @@ fn the_sheet_reads_in_words_and_escape_denies() {
     let dialog = harness.get_by_role_and_label(Role::AlertDialog, CREATE);
     assert_eq!(
         shown(&dialog),
-        [
-            CREATE,
-            &format!("Noura · {ASKED}"),
-            "Title",
-            "Water the tomatoes"
-        ]
+        [CREATE, &format!("Noura · {ASKED}"), "Water the tomatoes.\n",]
     );
     let all = words(&dialog);
-    for raw in [
-        "title",
-        "create",
-        "tasks",
-        "Tasks",
-        "Tasks · create",
-        "Noura · create",
-    ] {
+    for raw in ["content", "path", "write", "Noura · write"] {
         assert!(!all.iter().any(|word| word == raw), "{raw} in {all:?}");
     }
     assert!(
@@ -356,7 +347,7 @@ fn the_sheet_reads_in_words_and_escape_denies() {
 
     press(harness, Key::Escape);
     wait_until_answered(harness, CREATE);
-    assert!(!sheet.workspace.join("Tasks/Water the tomatoes.md").exists());
+    assert!(!sheet.workspace.join("Notes/Water the tomatoes.md").exists());
     assert!(records(&sheet.workspace).is_empty());
 }
 
@@ -430,7 +421,7 @@ fn allow_and_its_menu_sign_each_scope() {
         );
         release.store(true, Ordering::SeqCst);
         wait_until_answered(harness, CREATE);
-        assert!(workspace.join("Tasks/Water the tomatoes.md").exists());
+        assert!(workspace.join("Notes/Water the tomatoes.md").exists());
     }
 }
 
@@ -471,10 +462,7 @@ fn meetings_reads_garden(harness: &mut Ui, root: &Path, message: &str) {
 fn always_allow_adds_the_path_to_the_orb_s_file() {
     let Some(mut sheet) = chat(
         GARDEN_FILES,
-        vec![(
-            "noura__read",
-            serde_json::json!({ "path": "Notes/Secret.md" }),
-        )],
+        vec![("read", serde_json::json!({ "path": "Notes/Secret.md" }))],
         |_| {},
     ) else {
         return;
@@ -499,7 +487,7 @@ fn always_allow_adds_the_path_to_the_orb_s_file() {
     wait_for_sheet(harness, title);
     // The sheet gives the Orb the color the AI plugin's sidebar gives it.
     let frame = harness.state().app().plugin_frame();
-    let sidebar = frame.sidebar("plugin:ai:ai").unwrap().as_ref().unwrap();
+    let sidebar = frame.sidebar("plugin:orbs:orbs").unwrap().as_ref().unwrap();
     fn avatar_of(node: &app_core::ViewNode, name: &str) -> Option<PluginAvatar> {
         if let app_core::ViewKind::Item { label, avatar, .. } = &node.kind
             && label == name
@@ -549,12 +537,9 @@ fn a_search_result_s_address_opens_and_a_built_one_asks() {
     let Some(mut sheet) = chat(
         &[],
         vec![
-            (
-                "noura__web_search",
-                serde_json::json!({ "query": "tomato care" }),
-            ),
-            ("noura__web_fetch", serde_json::json!({ "url": FOUND })),
-            ("noura__web_fetch", serde_json::json!({ "url": built })),
+            ("web_search", serde_json::json!({ "query": "tomato care" })),
+            ("web_fetch", serde_json::json!({ "url": FOUND })),
+            ("web_fetch", serde_json::json!({ "url": built })),
         ],
         |harness| send(harness, "Find a tomato guide"),
     ) else {

@@ -34,6 +34,7 @@ mod files;
 pub mod folder_sync;
 pub mod gallery_previews;
 pub mod grants;
+pub mod i18n;
 mod ignored;
 mod image_density;
 mod inbox;
@@ -96,11 +97,14 @@ pub use ai::commands::{
     CommandHost, MAX_OUTPUT as COMMAND_OUTPUT_LIMIT, MakeSandbox,
     YIELD_AFTER as COMMAND_YIELD_AFTER,
 };
+pub use ai::mcp::{McpServerConfig, McpToolSummary, McpTransport};
 pub use ai::notices::{FinishedRun, NoticeTarget, OrbNotice, finished_notice, waiting_notice};
 pub use ai::orbs::panel::{
     ANYWHERE as RUNS_ANYWHERE, CapabilityChoice, OrbCapabilities, RunsOnPlace,
 };
+pub use ai::plugin_proposals::PluginProposal;
 pub use ai::prompt::{RULES as AI_PROMPT_RULES, Rule as AiPromptRule};
+pub use ai::proposals::SelfExtensionProposal;
 #[cfg(feature = "test-hooks")]
 pub use ai::run::machine::RunState;
 pub use ai::skills::SkillRow;
@@ -108,12 +112,13 @@ pub use ai::waiting::{OrbBadge, RunRef, WaitingItem, WaitingKind};
 pub use ai::{
     AiCatalogModel, AiCatalogProvider, AiProviderChoice, AiProviderInput, AiProviderModel,
     AiProviderRow, AiQuestion, AiToolDetail, AiToolPrompt, ChangeKindView, DEFAULT_CONTEXT_WINDOW,
-    FileChange, MoveFacts, MoveMenu, NEW_CHAT_TITLE, OrbsHome, PlaceUnavailable, PlanItemView,
-    PlanState, RunAuthor, RunLocation, RunMessage, RunPlace, RunRow, RunSource, RunStep,
-    RunStepState, RunView, ScheduleRow, StuckReason, Suggestion, ThreadItem, WebSearchRow,
-    ai_provider_catalog,
+    ExecutorKind, ExecutorPresence, FileChange, MoveFacts, MoveMenu, NEW_CHAT_TITLE, OrbTemplate,
+    OrbsHome, PlaceUnavailable, PlanItemView, PlanState, RunAuthor, RunLocation, RunMessage,
+    RunPlace, RunRow, RunSource, RunStep, RunStepState, RunView, ScheduleRow, StuckReason,
+    Suggestion, ThreadItem, WebSearchRow, ai_provider_catalog,
     chatgpt::{CHATGPT_PLANS_NEEDED, CHATGPT_USAGE_URL, ChatGptStatus},
     copy::{PluginWords, StepIcon, short_title, shorten},
+    executor_presence_rid,
     run::budgets::AiWaitingRun,
 };
 #[cfg(feature = "test-hooks")]
@@ -127,7 +132,8 @@ pub use app::{
     LinkedNote, Notice, NoticeKind, Origin, Palette, PaletteGroup, PaletteItem, PaletteStatus,
     PluginPlace, Question, Rename, Screen, SearchScope, TRAY_OPEN, TRAY_OPEN_LABEL, TRAY_RUNNING,
     TRAY_STOP_ALL, TRAY_STOP_ALL_LABEL, TRAY_WAITING, TrayAnswer, TrayEntry, TrayMenu,
-    UnsavedPrompt, WaitingAction,
+    UnsavedPrompt, WaitingAction, tray_open_label, tray_running_label, tray_stop_all_label,
+    tray_waiting_label,
 };
 pub use app::{
     SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter, SpeechModelRow, SpeechModelSection,
@@ -248,6 +254,8 @@ pub use notes::{
 pub mod note_save {
     pub use crate::notes::{ReadFor, SaveEffect, SaveEvent, Write, Written};
 }
+pub use ai::ExecutorRole;
+pub use ai::orbs::{CHAT_PLUGIN, ORBS_PLUGIN};
 pub use objects::ObjectRef;
 pub use operations::Imported;
 pub use page_kind::PageKind;
@@ -281,17 +289,18 @@ pub use plugins::{
     PluginView, SHIPPED_PLUGINS, ShippedProblem, UpdateCheck, check_shipped_plugins,
 };
 pub use preferences::{
-    ACTUAL_SIZE, Appearance, EditorFont, LineWidth, Preferences, TextSize, ZOOM_LEVELS,
+    ACTUAL_SIZE, Appearance, EditorFont, LanguageChoice, LineWidth, Preferences, TextSize,
+    ZOOM_LEVELS,
 };
 pub use problems::Problem;
 pub use quick_open::QuickOpenMatch;
-pub use rail::{FILES_PAGE, Page};
+pub use rail::{CHAT_PAGE, FILES_PAGE, ORBS_PAGE, Page};
 pub use recents::{RECENT_LIMIT, RecentWorkspace};
 pub use remote_images::RemoteImageState;
 pub use search::{SEARCH_LIMIT, SEARCH_PAGE, SearchHit, SearchQuery, SearchState};
 pub use settings::{
-    ABOUT_LINKS, AI_PLUGIN, AboutLink, LICENSE, Settings, SettingsGroup, SettingsSection,
-    THIRD_PARTY_LICENSES, VERSION, settings_section,
+    ABOUT_LINKS, AI_SETTINGS_PLUGINS, AboutLink, LICENSE, Settings, SettingsGroup, SettingsSection,
+    THIRD_PARTY_LICENSES, VERSION, about_link_title_in, section_title_in, settings_section,
 };
 pub use side_files::SideFileRow;
 pub use system::{ClipboardImage, NoSystem, Platform, System, move_to_system_trash};

@@ -28,6 +28,7 @@ fn launch(fixture: &Fixture) -> App {
     let system = FakeSystem::new();
     system.set_clock("2026-11-16T14:00:00Z", "America/Toronto");
     let mut app = fixture.app_with(system);
+    app.act_on_plugin("orbs", app_core::PluginAction::SetEnabled(true));
     let provider: Arc<Scripted> = Scripted::new(|_| Reply::Text("Noted.".to_owned()));
     app.set_ai_client(provider);
     if app.ai_providers().is_empty() {
@@ -66,10 +67,10 @@ fn a_new_orb_is_a_folder_with_its_file_and_memory_on_disk_in_canonical_order() {
     let file = text(&fixture.root, "Orbs/Weekly review/Weekly review.md");
     let lines: Vec<&str> = file.lines().collect();
     assert_eq!(lines[1], format!("id: {}", orb.id));
-    // A new Orb may use Noura's tools, code and a browser across the whole
-    // workspace, in the sandbox.
+    // A new Orb may use Noura's core tools and sandboxed commands across the
+    // workspace, with browser off.
     assert_eq!(
-        lines[2..22],
+        lines[2..23],
         [
             "type: orb",
             "avatar: null",
@@ -78,7 +79,7 @@ fn a_new_orb_is_a_folder_with_its_file_and_memory_on_disk_in_canonical_order() {
             "model: null",
             "effort: null",
             "tools:",
-            "- noura__*",
+            "- '*'",
             "reads: []",
             "writes:",
             "- '*'",
@@ -86,14 +87,15 @@ fn a_new_orb_is_a_folder_with_its_file_and_memory_on_disk_in_canonical_order() {
             "triggers: []",
             "network: []",
             "connectors: []",
+            "env: []",
             "code: true",
-            "browser: true",
+            "browser: false",
             "full_access: false",
             "approval: auto",
             "paused: false",
         ]
     );
-    assert!(lines[22].starts_with("created: "));
+    assert!(lines[23].starts_with("created: "));
     assert!(file.ends_with("\n---\n"), "{file}");
     let memory = text(&fixture.root, "Orbs/Weekly review/Memory.md");
     assert!(memory.starts_with("---\nid: note_"), "{memory}");

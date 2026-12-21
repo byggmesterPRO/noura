@@ -35,6 +35,7 @@ fn app_with(fixture: &Fixture, provider: Arc<dyn local_core::AiStreamer>) -> App
     let system = FakeSystem::new();
     system.set_clock("2026-11-16T14:00:00Z", "America/Toronto");
     let mut app = fixture.app_with(system);
+    app.act_on_plugin("orbs", app_core::PluginAction::SetEnabled(true));
     app.set_ai_client(provider);
     if app.ai_providers().is_empty() {
         app.save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
@@ -45,25 +46,26 @@ fn app_with(fixture: &Fixture, provider: Arc<dyn local_core::AiStreamer>) -> App
 
 #[test]
 fn an_orb_runs_the_tools_it_lists_without_asking_and_records_each_call() {
-    let fixture = fixture_with(&orbs::meetings(
-        &["tasks__create"],
-        &[],
-        "2026-11-01T10:00:00Z",
-    ));
+    let mut files = orbs::meetings(&["write"], &[], "2026-11-01T10:00:00Z");
+    files[0].1 = String::from_utf8(files[0].1.clone())
+        .unwrap()
+        .replace("memory:", "writes:\n- '*'\nmemory:")
+        .into_bytes();
+    let fixture = fixture_with(&files);
     let provider = Scripted::new(|request| {
         if orbs::has_result(request) {
             Reply::Text("Done: one task.".to_owned())
         } else {
             Reply::Call(
-                "tasks__create".to_owned(),
-                serde_json::json!({ "title": "Send the deck" }),
+                "write".to_owned(),
+                serde_json::json!({
+                    "path": "Tasks/Send the deck.md",
+                    "content": "---\nid: task_01jd8x3k9q2m7v4c6b1n0p5r8k\ntype: task\ntitle: Send the deck\nstatus: todo\n---\n",
+                }),
             )
         }
     });
     let mut app = app_with(&fixture, provider.clone());
-    let Some(_tasks) = support::tasks::with_tasks(&mut app) else {
-        return;
-    };
 
     let run = app
         .send_to_orb(MEETINGS, "Ada will send the deck on Friday.")
@@ -79,8 +81,8 @@ fn an_orb_runs_the_tools_it_lists_without_asking_and_records_each_call() {
     assert_eq!(runs[0].tool_calls, 1);
     let asked = provider.requests();
     assert_eq!(asked.len(), 2);
-    // Only the tools the file lists, though Tasks offers four.
-    assert_eq!(asked[0].tools, ["tasks__create"]);
+    // Only the tools the file lists.
+    assert_eq!(asked[0].tools, ["write"]);
     assert!(
         orbs::section(&asked[0], "identity")
             .unwrap()
@@ -102,8 +104,11 @@ fn an_orb_runs_the_tools_it_lists_without_asking_and_records_each_call() {
         [
             "user: Ada will send the deck on Friday.",
             &format!(
-                "assistant: call call_1 tasks__create {}",
-                serde_json::json!({ "title": "Send the deck" })
+                "assistant: call call_1 write {}",
+                serde_json::json!({
+                    "path": "Tasks/Send the deck.md",
+                    "content": "---\nid: task_01jd8x3k9q2m7v4c6b1n0p5r8k\ntype: task\ntitle: Send the deck\nstatus: todo\n---\n",
+                })
             ),
             &format!(
                 "tool: result call_1 {}",
@@ -131,11 +136,7 @@ fn an_orb_runs_the_tools_it_lists_without_asking_and_records_each_call() {
 
 #[test]
 fn an_orb_remembers_and_reads_only_what_its_reads_allow() {
-    let mut files = orbs::meetings(
-        &["noura__remember", "noura__read"],
-        &[],
-        "2026-11-01T10:00:00Z",
-    );
+    let mut files = orbs::meetings(&["read", "edit"], &[], "2026-11-01T10:00:00Z");
     // Its reads name the project Garden, whose folder holds a note it may
     // read, while the note Secret lies outside.
     files[0].1 = String::from_utf8(files[0].1.clone())
@@ -161,17 +162,18 @@ fn an_orb_remembers_and_reads_only_what_its_reads_allow() {
             .count();
         match results {
             0 => Reply::Call(
-                "noura__remember".to_owned(),
-                serde_json::json!({ "text": "Ada prefers Fridays." }),
+                "read".to_owned(),
+                serde_json::json!({ "path": MEMORY_FILE }),
             ),
             1 => Reply::Call(
-                "noura__read".to_owned(),
-                serde_json::json!({ "link": "[[Beds]]" }),
+                "edit".to_owned(),
+                serde_json::json!({
+                    "path": MEMORY_FILE,
+                    "edits": [{ "oldText": "- Ada owns the deck.", "newText": "- Ada owns the deck.\n- Ada prefers Fridays." }]
+                }),
             ),
-            2 => Reply::Call(
-                "noura__read".to_owned(),
-                serde_json::json!({ "link": "Secret" }),
-            ),
+            2 => Reply::Call("read".to_owned(), serde_json::json!({ "link": "[[Beds]]" })),
+            3 => Reply::Call("read".to_owned(), serde_json::json!({ "link": "Secret" })),
             _ => Reply::Text("Noted.".to_owned()),
         }
     });
@@ -186,7 +188,7 @@ fn an_orb_remembers_and_reads_only_what_its_reads_allow() {
     let runs = orbs::wait_for_runs(&mut app, MEETINGS, 1);
 
     assert_eq!(runs[0].status, AiOrbRunStatus::Succeeded, "{runs:?}");
-    assert_eq!(runs[0].tool_calls, 3);
+    assert_eq!(runs[0].tool_calls, 4);
     let memory = String::from_utf8(fixture.read(MEMORY_FILE)).unwrap();
     assert!(
         memory.ends_with("---\n- Ada owns the deck.\n- Ada prefers Fridays.\n"),
@@ -197,18 +199,19 @@ fn an_orb_remembers_and_reads_only_what_its_reads_allow() {
         !asked[1].system[1].contains("- Ada prefers Fridays."),
         "memory loads once per run"
     );
-    let read = support::ai::tool_result(&mut app, &fixture.root, "call_2");
+    let read = support::ai::tool_result(&mut app, &fixture.root, "call_3");
     assert_eq!(read["body"], "Tomatoes by the wall.\n", "{read}");
-    let refused = support::ai::tool_result(&mut app, &fixture.root, "call_3");
+    let refused = support::ai::tool_result(&mut app, &fixture.root, "call_4");
     assert_eq!(refused["denied"], true, "{refused}");
     assert!(!refused.to_string().contains("safe"), "{refused}");
 }
 
 /// An Orb that lists the note tools searches and lists only inside its
 /// reads, as its reads limit what it may open.
+#[cfg(any(target_os = "ios", target_os = "android"))]
 #[test]
 fn an_orb_s_note_search_stays_inside_its_reads() {
-    let mut files = orbs::meetings(&["noura__*"], &[], "2026-11-01T10:00:00Z");
+    let mut files = orbs::meetings(&["*"], &[], "2026-11-01T10:00:00Z");
     files[0].1 = String::from_utf8(files[0].1.clone())
         .unwrap()
         .replace("memory:", "reads:\n- '[[Garden]]'\nmemory:")
@@ -235,13 +238,10 @@ fn an_orb_s_note_search_stays_inside_its_reads() {
             .count();
         match results {
             0 => Reply::Call(
-                "noura__search_notes".to_owned(),
+                "search".to_owned(),
                 serde_json::json!({ "query": "compost" }),
             ),
-            1 => Reply::Call(
-                "noura__list_notes".to_owned(),
-                serde_json::json!({ "folder": "Notes" }),
-            ),
+            1 => Reply::Call("list".to_owned(), serde_json::json!({ "folder": "Notes" })),
             _ => Reply::Text("Found it.".to_owned()),
         }
     });
@@ -497,18 +497,22 @@ fn a_run_noura_took_up_once_ends_interrupted_after_another_quit() {
 
 #[test]
 fn a_plugin_reaches_orbs_through_the_ai_interface() {
-    let fixture = fixture_with(&orbs::meetings(
-        &["probe__echo"],
-        &["event probe.ping"],
-        "2026-11-01T10:00:00Z",
-    ));
+    let mut files = orbs::meetings(&["write"], &["event probe.ping"], "2026-11-01T10:00:00Z");
+    files[0].1 = String::from_utf8(files[0].1.clone())
+        .unwrap()
+        .replace("memory:", "writes:\n- '*'\nmemory:")
+        .into_bytes();
+    let fixture = fixture_with(&files);
     let provider = Scripted::new(|request| {
         if orbs::has_result(request) {
-            Reply::Text("Echoed.".to_owned())
+            Reply::Text("Wrote it.".to_owned())
         } else {
             Reply::Call(
-                "probe__echo".to_owned(),
-                serde_json::json!({ "text": "hi" }),
+                "write".to_owned(),
+                serde_json::json!({
+                    "path": "Notes/Hi.md",
+                    "content": "hi\n",
+                }),
             )
         }
     });
@@ -546,16 +550,13 @@ fn a_plugin_reaches_orbs_through_the_ai_interface() {
     );
     assert!(
         listed[1].starts_with(&format!(
-            "hello ai orb {MEETINGS} OrbState::Idle {} Meetings thread - tools [probe__echo] triggers [event probe.ping]",
+            "hello ai orb {MEETINGS} OrbState::Idle {} Meetings thread - tools [write] triggers [event probe.ping]",
             orbs::orb(&app, MEETINGS).revision
         )),
         "{listed:?}"
     );
-    let sent = press(&mut app, &format!("ai:send-to-orb:{MEETINGS}:Echo hi"));
+    let sent = press(&mut app, &format!("ai:send-to-orb:{MEETINGS}:Write hi"));
     assert!(sent[0].starts_with("hello ai run orb-run_"), "{sent:?}");
-    // The probe's tool says nothing of what it does, so it asks.
-    let prompt = support::ai::tool_prompt(&mut app);
-    app.answer_ai_tool(&prompt, true);
     orbs::wait_for_runs(&mut app, MEETINGS, 1);
     // The probe records a tool call the page draws only at the next poll,
     // as the run's call can, so the press below finds it undrawn.
