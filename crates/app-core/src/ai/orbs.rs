@@ -28,8 +28,7 @@ use std::{
 };
 
 use local_core::{
-    ChatMessageKind, ChatMessageStatus, CoreError, CreateObjectInput, ObjectPatch, RawSaveInput,
-    RawSaveResult, WorkspaceEngine,
+    ChatMessageKind, ChatMessageStatus, CoreError, CreateObjectInput, ObjectPatch, WorkspaceEngine,
 };
 use plugin_host::{
     AiChat, AiEffort, AiMessage, AiOrb, AiOrbChanges, AiOrbRun, AiOrbRunStatus, AiOrbStart,
@@ -314,23 +313,12 @@ pub(super) fn may_read(engine: &WorkspaceEngine, orb: &Orb, path: &str) -> bool 
     })
 }
 
-/// Noura's own tools, as the model sees them, which an Orb lists as
-/// `noura__<tool>`: the note tools and the write, edit, plan and ask
-/// tools, which every chat offers too, then the memory tool and, while
-/// web search works, the web tools.
+/// Noura's own core tools, as the model sees them (Pi minimal set):
+/// `read` (plus `list` and `search` on mobile), `write`, `edit`, `ask`,
+/// and `web_search`/`web_fetch` while web search works.
 fn kernel_tools(web: bool) -> Vec<AiToolDefinition> {
     let mut tools = notes::definitions();
     tools.extend(super::files::definitions());
-    tools.push(kernel_tool(
-        "remember",
-        "Add one line to your memory file, for a fact worth keeping across runs.",
-        json!({
-            "type": "object",
-            "properties": { "text": { "type": "string", "minLength": 1, "maxLength": 2000 } },
-            "required": ["text"],
-            "additionalProperties": false
-        }),
-    ));
     if web {
         tools.extend(web_tools());
     }
@@ -339,7 +327,7 @@ fn kernel_tools(web: bool) -> Vec<AiToolDefinition> {
 
 fn kernel_tool(name: &str, description: &str, schema: Value) -> AiToolDefinition {
     AiToolDefinition {
-        name: format!("{KERNEL_PLUGIN_ID}__{name}"),
+        name: name.to_owned(),
         description: description.to_owned(),
         input_schema: schema.to_string(),
     }
@@ -385,23 +373,26 @@ pub(crate) fn is_web_tool(tool: &str) -> bool {
     matches!(tool, WEB_SEARCH | WEB_FETCH)
 }
 
-/// The tools `orb` may run: those its `tools` patterns name among
-/// `offered`, the tools of the plugins on in the workspace, and Noura's
-/// own, then the command tools when its `code` field is on.
-pub(super) fn allowed_tools(orb: &Orb, offered: &[PluginTool], web: bool) -> Vec<AiToolDefinition> {
+/// The tools `orb` may run: Noura's core tools matching `orb.tools` (plus
+/// `bash` and `bash_poll` when `orb.code` is on). Plugin tools and
+/// `browser_*` tools are not injected into AI prompts.
+pub(super) fn allowed_tools(
+    orb: &Orb,
+    _offered: &[PluginTool],
+    web: bool,
+) -> Vec<AiToolDefinition> {
     let patterns: &[ToolPattern] = &orb.tools;
-    let mut allowed: Vec<AiToolDefinition> = tools::definitions(offered)
+    let mut allowed: Vec<AiToolDefinition> = kernel_tools(web)
         .into_iter()
-        .chain(kernel_tools(web))
         .filter(|tool| patterns.iter().any(|pattern| pattern.matches(&tool.name)))
         .collect();
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     if orb.code {
-        allowed.extend(super::commands::definitions());
-    }
-    #[cfg(not(any(target_os = "ios", target_os = "android")))]
-    if orb.browser {
-        allowed.extend(super::browser::definitions());
+        allowed.extend(
+            super::commands::definitions()
+                .into_iter()
+                .filter(|tool| patterns.iter().any(|pattern| pattern.matches(&tool.name))),
+        );
     }
     allowed
 }
@@ -922,12 +913,12 @@ impl Ai {
                         ("provider", Value::Null),
                         ("model", Value::Null),
                         ("effort", Value::Null),
-                        ("tools", json!([format!("{KERNEL_PLUGIN_ID}__*")])),
+                        ("tools", json!([orb::EVERYTHING])),
                         ("reads", json!([])),
                         ("writes", json!([orb::EVERYTHING])),
                         ("memory", Value::String("[[Memory]]".to_owned())),
                         ("code", Value::Bool(true)),
-                        ("browser", Value::Bool(true)),
+                        ("browser", Value::Bool(false)),
                         ("full_access", Value::Bool(false)),
                     ]),
                 },
@@ -1520,10 +1511,6 @@ impl Ai {
         if super::commands::is_command_tool(tool) {
             return self.command_call(run, tool, call);
         }
-        #[cfg(not(any(target_os = "ios", target_os = "android")))]
-        if super::browser::is_browser_tool(tool) {
-            return self.browser_call(run, tool, call);
-        }
         let (orb_id, skills) = lock(&self.state).runs.get(run).map_or_else(
             || (None, Vec::new()),
             |known| {
@@ -1585,33 +1572,10 @@ impl Ai {
             };
             return notes::call(&workspace, &reader, tool, &arguments);
         }
-        let text = |name: &str| arguments.get(name).and_then(Value::as_str).map(str::trim);
-        match tool {
-            "remember" => {
-                let Some(line) = text("text").filter(|line| !line.is_empty()) else {
-                    return failed(tools::TOOL_FAILED, "Say what to remember.");
-                };
-                // A memory the file tools may not write stays unwritten.
-                if let Some(path) = memory_path(&engine, &orb)
-                    && engine.check_agent_write(&path).is_err()
-                {
-                    return failed(
-                        local_core::PATH_NOT_WRITABLE,
-                        "This Orb's memory file can't be written.",
-                    );
-                }
-                match remember(&engine, &orb, line) {
-                    Ok(path) => tools::Settled::Answered(
-                        json!({ "remembered": line, "path": path }).to_string(),
-                    ),
-                    Err(message) => failed(tools::TOOL_FAILED, &message),
-                }
-            }
-            _ => failed(tools::TOOL_NOT_FOUND, "Noura has no tool by this name."),
-        }
+        failed(tools::TOOL_NOT_FOUND, "Noura has no tool by this name.")
     }
 
-    /// Run the write, edit, plan or ask tool `tool` of the run `run`, of
+    /// Run the write, edit or ask tool `tool` of the run `run`, of
     /// the Orb `orb_id` or a plain chat, with `arguments`.
     fn files_call(
         &self,
@@ -1631,7 +1595,6 @@ impl Ai {
             None => return failed("The run ended."),
         };
         match tool {
-            files::PLAN => files::plan(engine, &chat, arguments),
             files::ASK => files::ask(arguments),
             _ => {
                 let messages = match engine.read_chat(&chat) {
@@ -2079,57 +2042,6 @@ pub(super) fn event_message(
         message.push_str(&cut(object.body.trim(), MAX_READ_CHARS));
     }
     message
-}
-
-/// Add `line` to the end of the Orb's memory file, which Noura creates
-/// beside the Orb when its link leads nowhere yet. Returns the file's
-/// path.
-fn remember(engine: &WorkspaceEngine, orb: &Orb, line: &str) -> Result<String, String> {
-    let line: String = line
-        .chars()
-        .filter(|character| !character.is_control())
-        .collect();
-    let path = match memory_path(engine, orb) {
-        Some(path) => path,
-        None if orb.memory.is_some() => {
-            let path = orb::beside(&orb.relative_path, orb::MEMORY_FILE);
-            engine
-                .create_object_checked(
-                    CreateObjectInput {
-                        object_type: "note".to_owned(),
-                        title: String::new(),
-                        body: String::new(),
-                        relative_path: Some(path.clone()),
-                        properties: BTreeMap::new(),
-                    },
-                    &orb::orb_registry(),
-                )
-                .map_err(|_| "Noura couldn't create the memory file.".to_owned())?;
-            path
-        }
-        None => return Err("This Orb has no memory file.".to_owned()),
-    };
-    for _ in 0..3 {
-        let read = engine
-            .read_raw_markdown(&path)
-            .map_err(|_| "Noura couldn't read the memory file.".to_owned())?;
-        let mut body = read.body.clone();
-        if !body.is_empty() && !body.ends_with('\n') {
-            body.push('\n');
-        }
-        body.push_str(&format!("- {line}\n"));
-        match engine.save_raw_markdown(RawSaveInput {
-            relative_path: path.clone(),
-            base_revision: read.revision.clone(),
-            base_body: read.body,
-            local_body: body,
-        }) {
-            Ok(RawSaveResult::Saved { .. } | RawSaveResult::Merged { .. }) => return Ok(path),
-            Ok(RawSaveResult::Conflict { .. }) => {}
-            Err(_) => return Err("Noura couldn't write the memory file.".to_owned()),
-        }
-    }
-    Err("The memory file kept changing, so Noura left it as it was.".to_owned())
 }
 
 /// Write `changes` to the run record `id`, last seen at `hint`. The write

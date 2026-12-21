@@ -1270,6 +1270,29 @@ impl Ai {
         Ok(())
     }
 
+    /// Whether the default Orb, which runs plain chats, has Full access on
+    /// this device. Off by default.
+    pub(crate) fn default_orb_full_access(&self) -> bool {
+        lock(&self.default_orb).current().full_access()
+    }
+
+    /// Turn Full access on or off for the default Orb on this device.
+    pub(crate) fn set_default_orb_full_access(&self, on: bool) -> Result<(), AppError> {
+        let mut settings = lock(&self.default_orb);
+        let mut next = settings.current().clone();
+        next.set_full_access(on);
+        settings.save(next).map_err(|error| {
+            tracing::warn!(%error, "the AI chat full access setting wasn't saved");
+            AppError::new(
+                "ai_settings_unsaved",
+                "Noura couldn't save this setting. Try again.",
+            )
+        })?;
+        drop(settings);
+        self.changed();
+        Ok(())
+    }
+
     /// Whether the default Orb, which runs plain chats, asks before each
     /// change it could undo (ADR 0009's `ask`). Off by default.
     pub(crate) fn asks_before_changes(&self) -> bool {
@@ -2539,16 +2562,11 @@ impl Ai {
             .map_err(|error| chat_write_error(error, id))
     }
 
-    /// The tools of the plugins running in the open workspace, then
-    /// Noura's note tools, as the model sees them.
+    /// Noura's core tools for plain chats: `read` (plus `list` and `search`
+    /// on mobile), `write`, `edit`, and `ask`. Plugin tools are not injected.
     fn workspace_tools(&self) -> Result<Vec<AiToolDefinition>, ServiceError> {
         self.engine()?;
-        let offered = self
-            .toolbox()
-            .map(|toolbox| toolbox.tools())
-            .unwrap_or_default();
-        let mut tools = tools::definitions(&offered);
-        tools.extend(notes::definitions());
+        let mut tools = notes::definitions();
         tools.extend(files::definitions());
         Ok(tools)
     }

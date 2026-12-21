@@ -124,9 +124,9 @@ pub(crate) struct RunHooks {
 }
 
 impl Ai {
-    /// The tools a plain chat's run offers: those of the plugins on in the
-    /// workspace, Noura's note tools, and the web tools while web search
-    /// works.
+    /// The tools a plain chat's run offers: Noura's core tools (`read`,
+    /// `write`, `edit`, `ask`, plus `list`/`search` on mobile), `bash` and
+    /// `bash_poll` on desktop, and the web tools while web search works.
     pub(crate) fn plain_tools(&self) -> Result<Vec<AiToolDefinition>, ServiceError> {
         let mut tools = self.workspace_tools()?;
         if self.web_ready() {
@@ -135,9 +135,6 @@ impl Ai {
         // The default Orb runs commands (ADR 0011).
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         tools.extend(super::super::commands::definitions());
-        // And browses in its own browser.
-        #[cfg(not(any(target_os = "ios", target_os = "android")))]
-        tools.extend(super::super::browser::definitions());
         Ok(tools)
     }
 
@@ -1281,11 +1278,8 @@ impl Ai {
                         tool: &target.tool,
                         words: target.words.as_ref(),
                     });
-                let doing = ai
-                    .browser_step(&run, &info.call.name, &info.call.arguments, false)
-                    .or_else(|| {
-                        copy::doing_with(&info.call.name, &info.call.arguments, plugin.as_ref())
-                    });
+                let doing =
+                    copy::doing_with(&info.call.name, &info.call.arguments, plugin.as_ref());
                 if let Some(words) = doing {
                     ai.set_step(&run, words);
                 }
@@ -1330,16 +1324,12 @@ impl Ai {
                     return;
                 }
                 let result = settled.content();
-                let done = ai
-                    .browser_step(&run, &info.call.name, &info.call.arguments, true)
-                    .or_else(|| {
-                        copy::done_with(
-                            &info.call.name,
-                            &info.call.arguments,
-                            Some(&result),
-                            plugin.as_ref(),
-                        )
-                    });
+                let done = copy::done_with(
+                    &info.call.name,
+                    &info.call.arguments,
+                    Some(&result),
+                    plugin.as_ref(),
+                );
                 if let Some(words) = done {
                     ai.set_step(&run, words);
                 }
@@ -1520,7 +1510,7 @@ impl Ai {
         } else {
             let name = target.tool.as_str();
             match name {
-                "web_search" => (Some("web".to_owned()), "noura__web_search".to_owned()),
+                "web_search" => (Some("web".to_owned()), "web_search".to_owned()),
                 "web_fetch" => {
                     let source = serde_json::from_str::<Value>(content)
                         .ok()
@@ -1534,20 +1524,11 @@ impl Ai {
                                     value.get("url").and_then(Value::as_str).map(str::to_owned)
                                 })
                         })
-                        .unwrap_or_else(|| "noura__web_fetch".to_owned());
+                        .unwrap_or_else(|| "web_fetch".to_owned());
                     (Some("web".to_owned()), source)
                 }
-                tool if crate::ai::browser::is_browser_tool(tool) => {
-                    let source = serde_json::from_str::<Value>(content)
-                        .ok()
-                        .and_then(|value| {
-                            value.get("url").and_then(Value::as_str).map(str::to_owned)
-                        })
-                        .unwrap_or_else(|| format!("noura__{tool}"));
-                    (Some("browser".to_owned()), source)
-                }
-                "run" | "run_poll" => match gates::result_label(content) {
-                    Some(label) => (Some(label), "noura__run".to_owned()),
+                "bash" | "bash_poll" => match gates::result_label(content) {
+                    Some(label) => (Some(label), "bash".to_owned()),
                     None => (None, String::new()),
                 },
                 "read" if answered => {
@@ -1577,9 +1558,9 @@ impl Ai {
                     })
                     .unwrap_or((None, String::new()))
                 }
-                "search_notes" | "list_notes" if answered => {
+                "search" | "list" if answered => {
                     let result: Value = serde_json::from_str(content).unwrap_or(Value::Null);
-                    let key = if name == "search_notes" {
+                    let key = if name == "search" {
                         "results"
                     } else {
                         "entries"
@@ -2265,9 +2246,7 @@ impl Ai {
     /// web call while web search is off says so, as a model that saw web
     /// calls earlier in the chat may still make one.
     fn missing(&self, name: &str) -> tools::Settled {
-        let web_call = tools::split(name)
-            .is_some_and(|(plugin, tool)| plugin == KERNEL_PLUGIN_ID && orbs::is_web_tool(tool));
-        if web_call && !self.web_ready() {
+        if orbs::is_web_tool(name) && !self.web_ready() {
             return tools::Settled::Failed {
                 code: crate::ai::web::WEB_SEARCH_OFF,
                 message: crate::ai::web::web_message(crate::ai::web::WEB_SEARCH_OFF, None)
@@ -2313,11 +2292,10 @@ fn target_of(
     names: &HashMap<String, String>,
 ) -> Option<Target> {
     let offered_tool = run.tools.iter().find(|tool| tool.name == call.name)?;
-    if let Some((plugin, name)) = tools::split(&offered_tool.name)
-        && plugin == KERNEL_PLUGIN_ID
-    {
+    if crate::approvals::kernel_effect(&offered_tool.name).is_some() {
+        let name = offered_tool.name.as_str();
         return Some(Target {
-            plugin: plugin.to_owned(),
+            plugin: KERNEL_PLUGIN_ID.to_owned(),
             plugin_name: "Noura".to_owned(),
             tool: name.to_owned(),
             read_only: notes::is_note_tool(name) || orbs::is_web_tool(name),
@@ -2342,15 +2320,10 @@ fn target_of(
     })
 }
 
-/// What a call to `target` may touch: Noura's note tools surely stay on
-/// this device and change nothing, and the plan and a question change
-/// only the run's own chat, so running them again is harmless.
 /// Whether a call to `target` may send something outside the workspace:
 /// a web tool, or any plugin's tool.
 fn leaves_the_workspace(target: &Target) -> bool {
-    target.plugin != KERNEL_PLUGIN_ID
-        || crate::ai::orbs::is_web_tool(&target.tool)
-        || target.tool.starts_with("browser_")
+    target.plugin != KERNEL_PLUGIN_ID || crate::ai::orbs::is_web_tool(&target.tool)
 }
 
 fn reach_of(target: Option<&Target>, arguments: &str) -> Reach {
@@ -2360,7 +2333,7 @@ fn reach_of(target: Option<&Target>, arguments: &str) -> Reach {
         Some(target)
             if target.plugin == KERNEL_PLUGIN_ID
                 && (notes::is_note_tool(&target.tool)
-                    || matches!(target.tool.as_str(), files::PLAN | files::ASK | "run_poll")) =>
+                    || matches!(target.tool.as_str(), files::ASK | "bash_poll")) =>
         {
             Reach::Reads
         }
@@ -2378,7 +2351,7 @@ fn target_is_keyed(target: &Target, arguments: &str) -> bool {
     if target.plugin != KERNEL_PLUGIN_ID {
         return matches!(target.idempotency, Some(plugin_host::ToolIdempotency::Key));
     }
-    if target.tool == "run" {
+    if target.tool == "bash" {
         return git_push_without_force(arguments);
     }
     false
@@ -2394,7 +2367,7 @@ fn target_is_consequential(target: &Target) -> bool {
             Some(plugin_host::ToolEffect::External | plugin_host::ToolEffect::Spend)
         );
     }
-    matches!(target.tool.as_str(), "write" | "edit" | "run")
+    matches!(target.tool.as_str(), "write" | "edit" | "bash")
 }
 
 /// Whether a command line runs `git push` without a force option.

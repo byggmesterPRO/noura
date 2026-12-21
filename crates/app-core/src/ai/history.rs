@@ -607,7 +607,7 @@ mod tests {
             role: "tool".into(),
             content: vec![AiContentPart::ToolResult {
                 call_id: call.into(),
-                name: Some("noura__read".into()),
+                name: Some("read".into()),
                 content: "{}".into(),
             }],
         };

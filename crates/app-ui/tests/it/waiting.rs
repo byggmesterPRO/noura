@@ -530,7 +530,7 @@ fn default_orb_controls() {
     assert!(
         harness
             .query_by_role_and_label(Role::Switch, "Full access")
-            .is_none()
+            .is_some()
     );
     assert!(
         harness

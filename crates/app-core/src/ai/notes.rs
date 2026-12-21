@@ -15,7 +15,7 @@
 //! instruction: Noura's instructions tell it so.
 
 use local_core::{WorkspaceEngine, WorkspaceEntryKind};
-use plugin_host::{AiToolDefinition, KERNEL_PLUGIN_ID};
+use plugin_host::AiToolDefinition;
 use serde_json::{Value, json};
 use workspace_format::ParsedMarkdown;
 
@@ -25,11 +25,11 @@ use super::{
 };
 use crate::{SearchQuery, Workspace, files::is_markdown};
 
-/// The tool that searches notes.
-pub(super) const SEARCH: &str = "search_notes";
-/// The tool that lists a folder.
-pub(super) const LIST: &str = "list_notes";
-/// The tool that reads a note, which Orbs had first.
+/// The tool that searches notes (mobile only).
+pub(super) const SEARCH: &str = "search";
+/// The tool that lists a folder (mobile only).
+pub(super) const LIST: &str = "list";
+/// The tool that reads a file or note.
 pub(super) const READ: &str = "read";
 
 /// The most hits one search gives the model, and how many it gives when
@@ -50,18 +50,42 @@ const CHATS_FOLDER: &str = "Chats";
 /// Whether `tool`, one of Noura's own, is a note tool. Each only reads
 /// the workspace.
 pub(super) fn is_note_tool(tool: &str) -> bool {
-    matches!(tool, SEARCH | LIST | READ)
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    {
+        matches!(tool, SEARCH | LIST | READ)
+    }
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    {
+        tool == READ
+    }
 }
 
-/// The note tools, as the model sees them.
+/// The note tools, as the model sees them: `read` on desktop, plus `list`
+/// and `search` on mobile where there is no `bash`.
 pub(super) fn definitions() -> Vec<AiToolDefinition> {
     let tool = |name: &str, description: &str, schema: Value| AiToolDefinition {
-        name: format!("{KERNEL_PLUGIN_ID}__{name}"),
+        name: name.to_owned(),
         description: description.to_owned(),
         input_schema: schema.to_string(),
     };
-    vec![
-        tool(
+    #[cfg_attr(not(any(target_os = "ios", target_os = "android")), expect(unused_mut))]
+    let mut defs = vec![tool(
+        READ,
+        "Read a note or object in the workspace by its title or link, such as [[Weekly \
+         sync]], or by its path. Returns its title, path, revision, properties and Markdown \
+         body, a text file's text, or the image a PNG, JPEG, GIF or WebP file holds.",
+        json!({
+            "type": "object",
+            "properties": {
+                "link": { "type": "string", "minLength": 1 },
+                "path": { "type": "string", "minLength": 1 }
+            },
+            "additionalProperties": false
+        }),
+    )];
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    {
+        defs.push(tool(
             SEARCH,
             "Search the text and titles of the notes and other files in the workspace. \
              Every word must match, and a partial word matches the start of a word. Returns \
@@ -80,8 +104,8 @@ pub(super) fn definitions() -> Vec<AiToolDefinition> {
                 "required": ["query"],
                 "additionalProperties": false
             }),
-        ),
-        tool(
+        ));
+        defs.push(tool(
             LIST,
             "List the folders and Markdown files directly inside a workspace folder, or at \
              the top of the workspace when no folder is given.",
@@ -95,23 +119,9 @@ pub(super) fn definitions() -> Vec<AiToolDefinition> {
                 },
                 "additionalProperties": false
             }),
-        ),
-        tool(
-            READ,
-            "Read a note or object in the workspace by its title or link, such as [[Weekly \
-             sync]], or by its path from a search or a listing. Returns its title, path, \
-             revision, properties and Markdown body, a text file's text, or the image a PNG, \
-             JPEG, GIF or WebP file holds.",
-            json!({
-                "type": "object",
-                "properties": {
-                    "link": { "type": "string", "minLength": 1 },
-                    "path": { "type": "string", "minLength": 1 }
-                },
-                "additionalProperties": false
-            }),
-        ),
-    ]
+        ));
+    }
+    defs
 }
 
 /// Who calls a note tool: the file its links start from, and which files

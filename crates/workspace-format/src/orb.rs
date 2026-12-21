@@ -797,10 +797,13 @@ fn single_line(value: &str) -> bool {
     !value.trim().is_empty() && !value.chars().any(char::is_control)
 }
 
-/// A tool an Orb runs: one tool, `<plugin>__<tool>`, or every tool of a
-/// plugin, `<plugin>__*`. Noura's own tools are the plugin `noura`'s.
+/// A tool an Orb runs: `*` for every core tool, a bare core tool name
+/// such as `read` or `bash`, one plugin tool `<plugin>__<tool>`, or every
+/// tool of a plugin `<plugin>__*`. The `noura` plugin prefix is rejected.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ToolPattern {
+    All,
+    Bare(String),
     Tool { plugin: String, tool: String },
     Plugin(String),
 }
@@ -808,35 +811,50 @@ pub enum ToolPattern {
 impl ToolPattern {
     /// The pattern `text` names, or none when it isn't one.
     pub fn parse(text: &str) -> Option<Self> {
-        let (plugin, tool) = text.split_once(TOOL_SEPARATOR)?;
-        if !valid_plugin_id(plugin) {
-            return None;
+        if text == EVERYTHING {
+            return Some(Self::All);
         }
-        if tool == "*" {
-            return Some(Self::Plugin(plugin.to_owned()));
+        if let Some((plugin, tool)) = text.split_once(TOOL_SEPARATOR) {
+            if !valid_plugin_id(plugin) || plugin == "noura" {
+                return None;
+            }
+            if tool == "*" {
+                return Some(Self::Plugin(plugin.to_owned()));
+            }
+            let valid_tool = text.len() <= MAX_TOOL_NAME
+                && tool.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+                && tool.bytes().all(|byte| {
+                    byte.is_ascii_lowercase()
+                        || byte.is_ascii_digit()
+                        || matches!(byte, b'-' | b'_')
+                });
+            return valid_tool.then(|| Self::Tool {
+                plugin: plugin.to_owned(),
+                tool: tool.to_owned(),
+            });
         }
         let valid_tool = text.len() <= MAX_TOOL_NAME
-            && tool.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
-            && tool.bytes().all(|byte| {
+            && text.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+            && text.bytes().all(|byte| {
                 byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'-' | b'_')
             });
-        valid_tool.then(|| Self::Tool {
-            plugin: plugin.to_owned(),
-            tool: tool.to_owned(),
-        })
+        valid_tool.then(|| Self::Bare(text.to_owned()))
     }
 
     /// Whether the tool the model sees as `name` falls under the pattern.
     pub fn matches(&self, name: &str) -> bool {
-        let Some((plugin, tool)) = name.split_once(TOOL_SEPARATOR) else {
-            return false;
-        };
         match self {
+            Self::All => !name.is_empty() && !name.contains(TOOL_SEPARATOR),
+            Self::Bare(known) => known == name,
             Self::Tool {
                 plugin: known,
                 tool: named,
-            } => known == plugin && named == tool,
-            Self::Plugin(known) => known == plugin && !tool.is_empty(),
+            } => name
+                .split_once(TOOL_SEPARATOR)
+                .is_some_and(|(plugin, tool)| known == plugin && named == tool),
+            Self::Plugin(known) => name
+                .split_once(TOOL_SEPARATOR)
+                .is_some_and(|(plugin, tool)| known == plugin && !tool.is_empty()),
         }
     }
 }
@@ -845,10 +863,12 @@ impl ToolPattern {
     /// Whether every tool `other` names falls under `self`.
     pub fn covers(&self, other: &ToolPattern) -> bool {
         match (self, other) {
+            (Self::All, Self::All | Self::Bare(_)) => true,
+            (Self::Bare(mine), Self::Bare(theirs)) => mine == theirs,
             (Self::Plugin(mine), Self::Plugin(theirs)) => mine == theirs,
             (Self::Plugin(mine), Self::Tool { plugin, .. }) => mine == plugin,
-            (Self::Tool { .. }, Self::Plugin(_)) => false,
             (mine @ Self::Tool { .. }, theirs @ Self::Tool { .. }) => mine == theirs,
+            _ => false,
         }
     }
 }
@@ -856,6 +876,8 @@ impl ToolPattern {
 impl std::fmt::Display for ToolPattern {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::All => write!(formatter, "{EVERYTHING}"),
+            Self::Bare(tool) => write!(formatter, "{tool}"),
             Self::Tool { plugin, tool } => write!(formatter, "{plugin}{TOOL_SEPARATOR}{tool}"),
             Self::Plugin(plugin) => write!(formatter, "{plugin}{TOOL_SEPARATOR}*"),
         }
@@ -1174,7 +1196,7 @@ pub enum Limit {
     Money,
     /// The calls you denied in a row.
     Denials,
-    /// Not a budget: the run asked you a question with `noura__ask` and
+    /// Not a budget: the run asked you a question with `ask` and
     /// waits for your answer, which continues it without a new budget.
     Question,
 }
@@ -1796,18 +1818,29 @@ mod tests {
     #[test]
     fn tools_and_triggers_follow_their_grammar() {
         let read = read_orb(&orb(serde_json::json!({
-            "tools": ["tasks__create", "noura__*"],
+            "tools": ["tasks__create", "*", "read"],
             "triggers": ["event transcription.finished", "schedule  30 8 * * 1-5"],
             "memory": "[[Memory]]",
         })))
         .unwrap();
         assert!(read.tools[0].matches("tasks__create"));
         assert!(!read.tools[0].matches("tasks__list"));
-        assert!(read.tools[1].matches("noura__remember"));
+        assert!(read.tools[1].matches("read"));
+        assert!(read.tools[1].matches("bash"));
+        assert!(!read.tools[1].matches("tasks__create"));
+        assert!(read.tools[2].matches("read"));
+        assert!(!read.tools[2].matches("write"));
+        assert!(read.tools[1].covers(&read.tools[2]));
+        assert!(!read.tools[1].covers(&read.tools[0]));
         assert_eq!(read.triggers[1].canonical(), "schedule 30 8 * * 1-5");
         assert_eq!(read.memory.as_deref(), Some("Memory"));
         for (properties, code) in [
-            (serde_json::json!({"tools": ["tasks"]}), "invalid_tool"),
+            (serde_json::json!({"tools": ["noura__*"]}), "invalid_tool"),
+            (
+                serde_json::json!({"tools": ["noura__read"]}),
+                "invalid_tool",
+            ),
+            (serde_json::json!({"tools": ["Read"]}), "invalid_tool"),
             (
                 serde_json::json!({"tools": ["tasks__create", "tasks__create"]}),
                 "duplicate_tool",

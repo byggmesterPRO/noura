@@ -1,5 +1,5 @@
-//! Commands in a run (ADR 0011): `noura__run` runs a shell command and
-//! `noura__run_poll` follows one that's still running.
+//! Commands in a run (ADR 0011): `bash` runs a shell command and
+//! `bash_poll` follows one that's still running.
 //!
 //! A command runs in `orb-runtime`'s sandbox with the run's scratch folder,
 //! a staged copy of the workspace (`$NOURA_WORKSPACE`) and the egress proxy
@@ -38,18 +38,18 @@ use orb_runtime::{
     Exit, Mode, Output, Policy, ProcessId, RunFolders, Sandbox, SandboxStatus, Stage, StartRequest,
     Stdin,
 };
-use plugin_host::{AiToolCall, AiToolDefinition, KERNEL_PLUGIN_ID};
+use plugin_host::{AiToolCall, AiToolDefinition};
 use serde_json::{Value, json};
 use workspace_format::orb::{self, EVERYTHING, Orb, Service};
 
 use super::{Ai, lock, tools::Settled};
 use crate::approvals::{self, Decision, Reason};
 
-/// The command tool's name, without `noura__`.
-pub(crate) const RUN: &str = "run";
+/// The command tool's name.
+pub(crate) const RUN: &str = "bash";
 
 /// The tool that follows a command still running.
-pub(crate) const POLL: &str = "run_poll";
+pub(crate) const POLL: &str = "bash_poll";
 
 /// How long a command runs before its call yields.
 pub const YIELD_AFTER: Duration = Duration::from_secs(10);
@@ -146,14 +146,14 @@ pub(super) fn definitions() -> Vec<AiToolDefinition> {
     };
     vec![
         AiToolDefinition {
-            name: format!("{KERNEL_PLUGIN_ID}__{RUN}"),
+            name: RUN.to_owned(),
             description: format!(
                 "Run a shell command and return its output. It runs in {shell} in your scratch \
                  folder, $NOURA_SCRATCH, which is also $HOME. $NOURA_WORKSPACE holds a copy of the \
                  workspace: what you change there reaches the person's files once the command \
                  ends, and removals ask first. python3, pip, node and npm are on the PATH. A \
                  command still running after 10 seconds returns a session to follow with \
-                 noura__run_poll. Give `background` to keep a server running until the run ends."
+                 bash_poll. Give `background` to keep a server running until the run ends."
             ),
             input_schema: json!({
                 "type": "object",
@@ -176,7 +176,7 @@ pub(super) fn definitions() -> Vec<AiToolDefinition> {
             .to_string(),
         },
         AiToolDefinition {
-            name: format!("{KERNEL_PLUGIN_ID}__{POLL}"),
+            name: POLL.to_owned(),
             description: "Follow a command that's still running. Read more of its output, \
                           write to its input, or stop it."
                 .to_owned(),
@@ -921,7 +921,9 @@ impl Ai {
                 "This Orb doesn't run commands.",
             ));
         }
-        let full_access = orb.as_ref().is_some_and(|orb| orb.full_access);
+        let full_access = orb
+            .as_ref()
+            .map_or_else(|| self.default_orb_full_access(), |orb| orb.full_access);
         let sandboxed = !full_access && self.commands_sandboxed();
         let network = orb
             .as_ref()
@@ -1077,18 +1079,14 @@ impl Ai {
         }
         if let Some(pass) = &pass {
             env.push(("NODE_USE_ENV_PROXY".into(), "1".into()));
-            if !sandboxed {
-                // Without a sandbox nothing holds a command to the proxy;
-                // well-behaved programs still use it.
-                for key in [
-                    "HTTP_PROXY",
-                    "HTTPS_PROXY",
-                    "ALL_PROXY",
-                    "http_proxy",
-                    "https_proxy",
-                ] {
-                    env.push((key.into(), pass.proxy_url()));
-                }
+            for key in [
+                "HTTP_PROXY",
+                "HTTPS_PROXY",
+                "ALL_PROXY",
+                "http_proxy",
+                "https_proxy",
+            ] {
+                env.push((key.into(), pass.proxy_url()));
             }
         }
         if let Some(certs) = &commands.certs
