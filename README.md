@@ -4,7 +4,7 @@
 
 Noura is a native Rust workspace that works offline and uses ~60% less RAM than Electron apps. Notes, tasks, projects, calendar events, transcripts, and autonomous AI agents are plain Markdown files in one folder you own. Adapt Noura to how you work, not the other way around. Everything is a plugin on top of a small core, and you can ask the built-in AI to build any new tool you want.
 
-[![CI](https://github.com/lobbystack/noura/actions/workflows/ci.yml/badge.svg)](https://github.com/lobbystack/noura/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![Latest release](https://img.shields.io/github/v/release/lobbystack/noura?label=release&color=6366f1)](https://github.com/lobbystack/noura/releases) [![Website: noura.app](https://img.shields.io/badge/website-noura.app-6366f1)](https://noura.app)
+[![CI](https://github.com/lobbystack/noura/actions/workflows/ci.yml/badge.svg)](https://github.com/lobbystack/noura/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![Latest release](https://img.shields.io/github/v/release/lobbystack/noura?label=release&color=6366f1)](https://github.com/lobbystack/noura/releases) [![Website: noura.app](https://img.shields.io/badge/website-noura.app-6366f1)](https://noura.app) [![Listed on Rustyard](https://rustyard.store/badge.svg)](https://rustyard.store/apps/noura/)
 
 [Website](https://noura.app) · [Docs](https://noura.app/docs) · [Download](#try-noura) · [Self-hosting](docs/self-hosting.md) · [Contributing](#contributing)
 
